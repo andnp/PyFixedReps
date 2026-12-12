@@ -695,4 +695,85 @@ mod tests {
             );
         }
     }
+
+    mod discrete {
+        use super::*;
+
+        fn discrete(input: usize, cardinality: u32) -> Axis {
+            Axis::Discrete { input, cardinality }
+        }
+
+        #[test]
+        fn continuous_and_discrete_axes_use_mixed_radix() {
+            let plan = unit_plan(
+                2,
+                vec![group(
+                    vec![axis(0, 4, Bound::Clip), discrete(1, 3)],
+                    1,
+                    vec![0.0],
+                )],
+            );
+
+            assert_eq!(plan.features(), 12);
+            // continuous cell 2 (0.6 * 4 = 2.4), discrete value 2 -> 2 + 2 * 4
+            assert_eq!(encode(&plan, &[0.6, 2.0]), [10]);
+        }
+
+        #[test]
+        fn integral_discrete_values_within_cardinality_are_accepted() {
+            let plan = unit_plan(1, vec![group(vec![discrete(0, 3)], 1, vec![])]);
+
+            assert_eq!(encode(&plan, &[0.0]), [0]);
+            assert_eq!(encode(&plan, &[2.0]), [2]);
+        }
+
+        #[test]
+        fn non_integral_or_out_of_range_discrete_values_are_rejected() {
+            let plan = unit_plan(1, vec![group(vec![discrete(0, 3)], 1, vec![])]);
+            let mut out = [0];
+
+            for value in [2.5, 3.0, -1.0] {
+                assert_eq!(
+                    plan.encode_into(&[value], &mut out),
+                    Err(EncodeError::DiscreteOutOfRange { dim: 0, value })
+                );
+            }
+        }
+
+        #[test]
+        fn rejects_zero_cardinality() {
+            let e = plan_error(
+                vec![0.0],
+                vec![1.0],
+                vec![group(vec![discrete(0, 0)], 1, vec![])],
+            );
+
+            assert_eq!(e, PlanError::ZeroCardinality { group: 0 });
+        }
+
+        #[test]
+        fn offsets_count_only_continuous_axes() {
+            let axes = vec![axis(0, 4, Bound::Clip), discrete(1, 3)];
+            let ok = Plan::new(
+                vec![0.0, 0.0],
+                vec![1.0, 1.0],
+                vec![group(axes.clone(), 2, vec![0.0, 0.5])],
+            );
+            assert!(ok.is_ok());
+
+            let e = plan_error(
+                vec![0.0, 0.0],
+                vec![1.0, 1.0],
+                vec![group(axes, 2, vec![0.0; 4])],
+            );
+            assert_eq!(
+                e,
+                PlanError::OffsetsLength {
+                    group: 0,
+                    expected: 2,
+                    got: 4
+                }
+            );
+        }
+    }
 }
