@@ -4,6 +4,7 @@ from .BaseRepresentation import BaseRepresentation as BaseRepresentation
 from .Fourier import Fourier as Fourier
 from .IFDD import IFDD as IFDD
 from .IFDD import grow as grow
+from .Kanerva import Kanerva as Kanerva
 from .Polynomial import Polynomial as Polynomial
 from .RandomFourier import RandomFourier as RandomFourier
 from .RBF import RBF as RBF
