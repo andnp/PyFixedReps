@@ -26,7 +26,7 @@ class TestGraphSpectrum:
 
     def test_eigenvalues_ascend_within_zero_and_two_with_a_zero_mode(self):
         """A connected graph has a zero eigenvalue, and the normalised Laplacian spectrum lies in [0, 2]."""
-        eigenvalues = chain_fit(features=10).eigenvalues
+        eigenvalues = chain_fit(features=10).eigenvalues()
 
         assert np.all(np.diff(eigenvalues) >= 0)
         assert eigenvalues[0] == pytest.approx(0.0, abs=1e-10)
@@ -90,7 +90,7 @@ class TestInputRanges:
         scaled = ProtoValueFunctions.fit(raw, features=5, neighbors=3, input_ranges=[(0.0, 10.0)])
         unit = ProtoValueFunctions.fit(raw / 10.0, features=5, neighbors=3)
 
-        assert np.allclose(scaled.eigenvalues, unit.eigenvalues)
+        assert np.allclose(scaled.eigenvalues(), unit.eigenvalues())
 
 
 class TestInterface:
@@ -99,16 +99,16 @@ class TestInterface:
         rep = chain_fit(features=6)
 
         assert rep.features() == 6
-        assert rep.eigenvalues.shape == (6,)
+        assert rep.eigenvalues().shape == (6,)
 
-    def test_eigenvalues_property_returns_a_copy(self):
-        """Mutating the array returned by eigenvalues does not change the representation."""
+    def test_eigenvalues_returns_a_copy(self):
+        """Mutating the array returned by eigenvalues() does not change the representation."""
         rep = chain_fit()
-        before = rep.eigenvalues.copy()
+        before = rep.eigenvalues().copy()
 
-        rep.eigenvalues[:] = 99.0
+        rep.eigenvalues()[:] = 99.0
 
-        assert np.allclose(rep.eigenvalues, before)
+        assert np.allclose(rep.eigenvalues(), before)
 
     def test_pickle_round_trip_preserves_encoding(self):
         """An unpickled representation encodes states exactly as the original does."""
