@@ -44,11 +44,15 @@ classifiers = [
     "Programming Language :: Python :: Implementation :: CPython",
 ]
 
+[project.optional-dependencies]
+plot = ["matplotlib>=3.10"]
+
 [dependency-groups]
 dev = [
     "commitizen>=4",
     "hypothesis>=6",
     "maturin>=1.15,<2.0",
+    "matplotlib>=3.10",
     "pre-commit>=4",
     "pyright>=1.1.400",
     "pyrefly>=0.40",
