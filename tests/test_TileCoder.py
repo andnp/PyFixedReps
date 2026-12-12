@@ -1,9 +1,11 @@
+import pickle
 from typing import cast
 
 import numpy as np
 import pytest
 
 from PyFixedReps import TileCoder, Tiling, full, pairs, singletons
+from PyFixedReps._rust import TileCoderCore
 from PyFixedReps.TileCoder import Bound, Offset
 
 # Hand-computed expectations use the roadmap offset formulas in unit space.
@@ -377,6 +379,51 @@ class TestGroupHelpers:
         for g in range(4):
             block = indices[4 * g:4 * g + 4]
             assert np.all((block >= 96 * g) & (block < 96 * (g + 1)))
+
+
+class TestPickling:
+    def test_tile_coder_round_trip_keeps_random_discrete_and_hashed_encodings(self):
+        """A pickled coder with random offsets, a discrete dim and a hashed group encodes every state as before."""
+        tc = TileCoder(
+            3,
+            [
+                Tiling(dims=[0, 1], tiles=4, tilings=3, offset='random'),
+                Tiling(dims=[0, 2], tiles=5, hash_size=20),
+            ],
+            discrete={2: 3},
+            seed=11,
+        )
+        restored = pickle.loads(pickle.dumps(tc))
+
+        assert restored.features() == tc.features()
+        assert restored.active() == tc.active()
+        for x0 in np.linspace(0, 1, 6):
+            for x1 in np.linspace(0, 1, 6):
+                for action in range(3):
+                    state = [x0, x1, action]
+                    assert list(restored.encode(state)) == list(tc.encode(state))
+
+    def test_bare_core_round_trip_keeps_its_encoding(self):
+        """A TileCoderCore rebuilt from its pickle reports the same sizes and indices."""
+        core = TileCoderCore(
+            [0.0],
+            [1.0],
+            [
+                {
+                    'inputs': [0],
+                    'tiles': [4],
+                    'wrap': [True],
+                    'discrete': [False],
+                    'tilings': 2,
+                    'offsets': [0.0, 0.125],
+                    'hash_size': None,
+                },
+            ],
+        )
+        restored = pickle.loads(pickle.dumps(core))
+
+        assert restored.features() == core.features()
+        assert list(restored.encode(np.array([0.9]))) == list(core.encode(np.array([0.9])))
 
 
 class TestValidation:
