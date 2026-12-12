@@ -13,6 +13,10 @@ pub enum Axis {
         tiles: u32,
         bound: Bound,
     },
+    Discrete {
+        input: usize,
+        cardinality: u32,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -68,6 +72,9 @@ pub enum PlanError {
     ZeroTiles {
         group: usize,
     },
+    ZeroCardinality {
+        group: usize,
+    },
     ZeroTilings {
         group: usize,
     },
@@ -91,11 +98,12 @@ pub enum PlanError {
 pub enum EncodeError {
     DimMismatch { expected: usize, got: usize },
     NonFinite { dim: usize, value: f64 },
+    DiscreteOutOfRange { dim: usize, value: f64 },
 }
 
 fn input_of(axis: &Axis) -> usize {
     match *axis {
-        Axis::Continuous { input, .. } => input,
+        Axis::Continuous { input, .. } | Axis::Discrete { input, .. } => input,
     }
 }
 
@@ -140,7 +148,6 @@ impl Plan {
             let mut cells: u64 = 1;
             for (j, axis) in spec.axes.iter().enumerate() {
                 let input = input_of(axis);
-                let Axis::Continuous { tiles, .. } = *axis;
 
                 if input >= dims {
                     return Err(PlanError::InputOutOfRange {
@@ -152,11 +159,22 @@ impl Plan {
                 if spec.axes[..j].iter().any(|prev| input_of(prev) == input) {
                     return Err(PlanError::DuplicateInput { group: g, input });
                 }
-                if tiles == 0 {
-                    return Err(PlanError::ZeroTiles { group: g });
-                }
+                let values = match *axis {
+                    Axis::Continuous { tiles, .. } => {
+                        if tiles == 0 {
+                            return Err(PlanError::ZeroTiles { group: g });
+                        }
+                        tiles
+                    }
+                    Axis::Discrete { cardinality, .. } => {
+                        if cardinality == 0 {
+                            return Err(PlanError::ZeroCardinality { group: g });
+                        }
+                        cardinality
+                    }
+                };
                 cells = cells
-                    .checked_mul(u64::from(tiles))
+                    .checked_mul(u64::from(values))
                     .ok_or(PlanError::Overflow { group: g })?;
             }
 
@@ -164,7 +182,11 @@ impl Plan {
                 return Err(PlanError::ZeroTilings { group: g });
             }
 
-            let n_cont = spec.axes.len();
+            let n_cont = spec
+                .axes
+                .iter()
+                .filter(|axis| matches!(axis, Axis::Continuous { .. }))
+                .count();
             let expected = (spec.tilings as usize)
                 .checked_mul(n_cont)
                 .ok_or(PlanError::Overflow { group: g })?;
@@ -241,21 +263,37 @@ impl Plan {
 
                 let mut idx: u64 = 0;
                 let mut mult: u64 = 1;
-                for (j, axis) in group.axes.iter().enumerate() {
-                    let Axis::Continuous {
-                        input,
-                        tiles,
-                        bound,
-                    } = *axis;
-                    let u = (x[input] - self.lo[input]) * self.inv_span[input];
-                    let t = i64::from(tiles);
-                    let c = ((u + row[j]) * f64::from(tiles)).floor() as i64;
-                    let c = match bound {
-                        Bound::Clip => c.clamp(0, t - 1),
-                        Bound::Wrap => c.rem_euclid(t),
+                let mut cont = 0;
+                for axis in &group.axes {
+                    let (c, values) = match *axis {
+                        Axis::Continuous {
+                            input,
+                            tiles,
+                            bound,
+                        } => {
+                            let u = (x[input] - self.lo[input]) * self.inv_span[input];
+                            let c = ((u + row[cont]) * f64::from(tiles)).floor() as i64;
+                            cont += 1;
+                            let t = i64::from(tiles);
+                            let c = match bound {
+                                Bound::Clip => c.clamp(0, t - 1),
+                                Bound::Wrap => c.rem_euclid(t),
+                            };
+                            (c, tiles)
+                        }
+                        Axis::Discrete { input, cardinality } => {
+                            let v = x[input];
+                            if v.fract() != 0.0 || v < 0.0 || v >= f64::from(cardinality) {
+                                return Err(EncodeError::DiscreteOutOfRange {
+                                    dim: input,
+                                    value: v,
+                                });
+                            }
+                            (v as i64, cardinality)
+                        }
                     };
                     idx += c as u64 * mult;
-                    mult *= u64::from(tiles);
+                    mult *= u64::from(values);
                 }
 
                 out[k] = (group.base + i as u64 * group.cells + idx) as i64;
@@ -287,6 +325,9 @@ impl fmt::Display for PlanError {
                 write!(f, "group {group} lists input {input} more than once")
             }
             Self::ZeroTiles { group } => write!(f, "group {group} has an axis with 0 tiles"),
+            Self::ZeroCardinality { group } => {
+                write!(f, "group {group} has a discrete axis with cardinality 0")
+            }
             Self::ZeroTilings { group } => write!(f, "group {group} has 0 tilings"),
             Self::OffsetsLength {
                 group,
@@ -319,6 +360,9 @@ impl fmt::Display for EncodeError {
             }
             Self::NonFinite { dim, value } => {
                 write!(f, "input dim {dim} is not finite ({value})")
+            }
+            Self::DiscreteOutOfRange { dim, value } => {
+                write!(f, "discrete input dim {dim} is not a valid value ({value})")
             }
         }
     }
