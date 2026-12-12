@@ -661,6 +661,123 @@ mod tests {
         }
     }
 
+    mod policy {
+        use super::*;
+
+        fn policy_square(tiles: [u32; 2], patience: u64) -> AdaptiveTree {
+            AdaptiveTree::new(
+                vec![0.0, 0.0],
+                vec![1.0, 1.0],
+                tiles.to_vec(),
+                patience,
+                Criterion::Policy,
+                None,
+            )
+            .expect("valid tree")
+        }
+
+        // Leaf weight 1 with lower sub-tiles at 1 and upper sub-tiles at 0 in both dims.
+        fn seeded() -> AdaptiveTree {
+            let mut t = policy_square([1, 1], 0);
+            update(&mut t, &[0.25, 0.25], 1.0, 1.0);
+            t
+        }
+
+        fn observe(t: &mut AdaptiveTree, successors: &[f64], rewards: &[f64], gamma: f64) {
+            t.observe_policy(successors, rewards, gamma)
+                .expect("valid observation");
+        }
+
+        #[test]
+        fn a_sub_tile_that_flips_the_greedy_action_counts_for_that_dim() {
+            let mut t = seeded();
+
+            observe(&mut t, &[0.75, 0.25, 0.25, 0.25], &[0.0, 0.0], 1.0);
+
+            assert!(splits_within(&mut t, &[0.25, 0.25], 50));
+            assert_eq!(t.bounds()[0], (vec![0.0, 0.0], vec![0.5, 1.0]));
+        }
+
+        #[test]
+        fn a_sub_tile_that_keeps_the_greedy_action_does_not_count() {
+            let mut t = seeded();
+
+            observe(&mut t, &[0.25, 0.25, 0.25, 0.25], &[0.0, 0.0], 1.0);
+
+            assert!(!splits_within(&mut t, &[0.25, 0.25], 50));
+            assert_eq!(t.tiles(), 1);
+        }
+
+        #[test]
+        fn split_picks_the_largest_counter() {
+            let mut t = seeded();
+
+            observe(&mut t, &[0.75, 0.25, 0.25, 0.25], &[0.0, 0.0], 1.0);
+            observe(&mut t, &[0.25, 0.75, 0.75, 0.25], &[0.0, 0.0], 1.0);
+            observe(&mut t, &[0.25, 0.75, 0.75, 0.25], &[0.0, 0.0], 1.0);
+
+            assert!(splits_within(&mut t, &[0.25, 0.25], 50));
+            assert_eq!(t.bounds()[0], (vec![0.0, 0.0], vec![1.0, 0.5]));
+        }
+
+        #[test]
+        fn gamma_zero_makes_successor_values_irrelevant() {
+            let mut t = seeded();
+
+            observe(&mut t, &[0.75, 0.25, 0.25, 0.25], &[0.0, 0.0], 0.0);
+
+            assert!(!splits_within(&mut t, &[0.25, 0.25], 50));
+        }
+
+        #[test]
+        fn rejects_empty_rewards() {
+            let mut t = seeded();
+
+            assert_eq!(
+                t.observe_policy(&[], &[], 1.0).err(),
+                Some(AtcError::NoActions)
+            );
+        }
+
+        #[test]
+        fn rejects_successors_that_do_not_match_the_actions() {
+            let mut t = seeded();
+
+            assert_eq!(
+                t.observe_policy(&[0.5, 0.5, 0.5], &[0.0, 0.0], 1.0).err(),
+                Some(AtcError::SuccessorsLength {
+                    expected: 4,
+                    got: 3
+                })
+            );
+        }
+
+        #[test]
+        fn rejects_non_finite_gamma_and_rewards() {
+            let mut t = seeded();
+
+            assert_eq!(
+                t.observe_policy(&[0.5, 0.5], &[0.0], f64::NAN).err(),
+                Some(AtcError::NonFinite { what: "gamma" })
+            );
+            assert_eq!(
+                t.observe_policy(&[0.5, 0.5], &[f64::INFINITY], 1.0).err(),
+                Some(AtcError::NonFinite { what: "reward" })
+            );
+        }
+
+        #[test]
+        fn parses_only_known_criterion_names() {
+            assert_eq!(Criterion::parse("policy"), Ok(Criterion::Policy));
+            assert_eq!(
+                Criterion::parse("Value"),
+                Err(AtcError::UnknownCriterion {
+                    name: "Value".to_string()
+                })
+            );
+        }
+    }
+
     mod validation {
         use super::*;
 
