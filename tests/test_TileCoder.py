@@ -320,9 +320,9 @@ class TestValidation:
         with pytest.raises(ValueError):
             TileCoder(2, [Tiling(dims=[5], tiles=2)])
 
-    def test_encode_rejects_a_two_dimensional_state(self):
-        """encode takes one state at a time until batch support lands."""
+    def test_encode_rejects_input_that_is_neither_a_state_nor_a_batch(self):
+        """encode accepts a 1-D state or a 2-D batch and refuses anything with more axes."""
         tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=2)])
 
-        with pytest.raises(ValueError, match='1-D'):
-            tc.encode([[0.0, 0.0]])
+        with pytest.raises(ValueError, match='got shape'):
+            tc.encode(np.zeros((1, 1, 2)))
