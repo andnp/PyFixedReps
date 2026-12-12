@@ -1,9 +1,0 @@
-from collections.abc import Callable, Iterable
-from typing import overload
-
-@overload
-def njit[T](cache: bool = False, parallel: bool = False, nogil: bool = False, fastmath: bool = False) -> Callable[[T], T]: ...
-@overload
-def njit[T](f: T, cache: bool = False, parallel: bool = False, nogil: bool = False, fastmath: bool = False) -> T: ...
-
-def prange(num: int) -> Iterable[int]: ...
