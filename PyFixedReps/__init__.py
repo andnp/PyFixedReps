@@ -2,4 +2,7 @@
 from .BaseRepresentation import BaseRepresentation as BaseRepresentation
 from .RBF import RBF as RBF
 from .TileCoder import Tiling as Tiling
+from .TileCoder import full as full
+from .TileCoder import pairs as pairs
+from .TileCoder import singletons as singletons
 from .TileCoder import TileCoder as TileCoder

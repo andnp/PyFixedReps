@@ -1,6 +1,7 @@
-from collections.abc import Mapping, Sequence
+import itertools
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, TypedDict, Unpack
 
 import numpy as np
 import numpy.typing as npt
@@ -20,6 +21,45 @@ class Tiling:
     offset: Offset = 'asymmetric'
     bound: Bound | Sequence[Bound] = 'clip'
     hash_size: int | None = None
+
+
+class _TilingOptions(TypedDict, total=False):
+    offset: Offset
+    bound: Bound | Sequence[Bound]
+    hash_size: int | None
+
+
+def singletons(
+    dims: Iterable[int],
+    tiles: int,
+    tilings: int,
+    *,
+    include: Sequence[int] = (),
+    **options: Unpack[_TilingOptions],
+):
+    return [_over((d,), include, tiles, tilings, options) for d in dims]
+
+
+def pairs(
+    dims: Iterable[int],
+    tiles: int,
+    tilings: int,
+    *,
+    include: Sequence[int] = (),
+    **options: Unpack[_TilingOptions],
+):
+    return [_over(pair, include, tiles, tilings, options) for pair in itertools.combinations(dims, 2)]
+
+
+def full(
+    dims: Iterable[int],
+    tiles: int,
+    tilings: int,
+    *,
+    include: Sequence[int] = (),
+    **options: Unpack[_TilingOptions],
+):
+    return [_over(tuple(dims), include, tiles, tilings, options)]
 
 
 class TileCoder(BaseRepresentation):
@@ -149,3 +189,18 @@ def _offsets(tiling: Tiling, widths: np.ndarray, rng: np.random.Generator):
             raise ValueError(f'unknown offset {tiling.offset!r}')
 
     return (shift * widths).ravel().tolist()
+
+
+def _over(
+    dims: Sequence[int],
+    include: Sequence[int],
+    tiles: int,
+    tilings: int,
+    options: _TilingOptions,
+):
+    return Tiling(
+        dims=(*dims, *include),
+        tiles=[tiles] * len(dims) + [1] * len(include),
+        tilings=tilings,
+        **options,
+    )
