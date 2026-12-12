@@ -5,8 +5,10 @@ use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+mod plan;
 mod rbf;
 mod tc;
+mod tile_coder;
 
 pub enum BoundStrat {
     Clip,
@@ -91,5 +93,6 @@ fn rbf_features<'py>(
 fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(get_tc_indices, m)?)?;
     m.add_function(wrap_pyfunction!(rbf_features, m)?)?;
+    m.add_class::<tile_coder::TileCoderCore>()?;
     Ok(())
 }
