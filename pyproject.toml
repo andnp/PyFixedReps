@@ -37,17 +37,19 @@ classifiers = [
     "Programming Language :: Python :: Implementation :: PyPy",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
-    "pip",
-    "ruff",
-    "pyright",
-    "commitizen",
-    "pre-commit",
-    "pytest>=7.3,<9.0",
-    "pytest-benchmark>=4,<6",
-    "maturin>=1.4,<1.8",
+    "commitizen>=4",
+    "maturin>=1.15,<2.0",
+    "pre-commit>=4",
+    "pyright>=1.1.400",
+    "pytest>=8",
+    "pytest-benchmark>=5",
+    "ruff>=0.12",
 ]
+
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "Cargo.lock" }, { file = "src/**/*.rs" }]
 
 [build-system]
 requires = ["maturin>=1.15,<2.0"]
