@@ -34,33 +34,33 @@ class RBF(BaseRepresentation):
         if k_nearest is not None and not 1 <= k_nearest <= centers.shape[0]:
             raise ValueError(f'k_nearest must be between 1 and {centers.shape[0]}, got {k_nearest}')
 
-        self.centers = centers
-        self.widths = widths
-        self.k_nearest = k_nearest
+        self._centers = centers
+        self._widths = widths
+        self._k_nearest = k_nearest
 
     def features(self):
-        return int(self.centers.shape[0])
+        return int(self._centers.shape[0])
 
     def encode(self, s: npt.ArrayLike):
         arr = np.asarray(s, dtype=np.float64)
         match arr.ndim:
             case 1:
-                return rbf_features(arr, self.centers, self.widths)
+                return rbf_features(arr, self._centers, self._widths)
             case 2:
-                return rbf_features_batch(arr, self.centers, self.widths)
+                return rbf_features_batch(arr, self._centers, self._widths)
             case _:
                 raise ValueError(f'expected a state or a batch of states, got shape {arr.shape}')
 
     def encode_sparse(self, s: npt.ArrayLike):
-        k = self.k_nearest
+        k = self._k_nearest
         if k is None:
             raise ValueError('encode_sparse needs k_nearest to be set')
 
         arr = np.asarray(s, dtype=np.float64)
         match arr.ndim:
             case 1:
-                return rbf_sparse(arr, self.centers, self.widths, k)
+                return rbf_sparse(arr, self._centers, self._widths, k)
             case 2:
-                return rbf_sparse_batch(arr, self.centers, self.widths, k)
+                return rbf_sparse_batch(arr, self._centers, self._widths, k)
             case _:
                 raise ValueError(f'expected a state or a batch of states, got shape {arr.shape}')

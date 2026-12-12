@@ -334,6 +334,7 @@ fig.savefig('representations.png')
 | `encode(s)` returns a dense vector | `encode(s)` returns active indices (`int64`). Use `encode_dense(s)` for the dense vector |
 | `get_indices(s)` | `encode(s)` |
 | `RBF({'centers': ..., 'width': ...})` | `RBF(centers, width)`. `encode` takes no action argument |
+| `RBF.centers`, `RBF.width` | removed. Keep the arrays passed to the constructor |
 | numba JIT (`try2jit`) | removed. The RBF kernel is in Rust |
 | `get_tc_indices` | removed |
 | Python 3.10 to 3.12 | Python 3.13 or newer |
