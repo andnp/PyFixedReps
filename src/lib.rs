@@ -242,6 +242,8 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(kanerva_nearest_batch, m)?)?;
     m.add_function(wrap_pyfunction!(sparse::sparse_dot, m)?)?;
     m.add_function(wrap_pyfunction!(sparse::sparse_dot_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(sparse::sparse_dot_actions, m)?)?;
+    m.add_function(wrap_pyfunction!(sparse::sparse_dot_actions_batch, m)?)?;
     m.add_function(wrap_pyfunction!(sparse::sparse_add, m)?)?;
     m.add_function(wrap_pyfunction!(sparse::sparse_add_batch, m)?)?;
     m.add_class::<tile_coder::TileCoderCore>()?;

@@ -1,5 +1,7 @@
-use numpy::ndarray::{ArrayView1, Dimension};
-use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2, PyReadwriteArray1};
+use numpy::ndarray::{Array1, Array2, ArrayView1, ArrayView2, ArrayViewMut1, Dimension};
+use numpy::{
+    IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, PyReadwriteArray1,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -157,4 +159,69 @@ pub fn sparse_add_batch(
         }
     }
     Ok(())
+}
+
+fn add_rows(
+    w: ArrayView2<f64>,
+    idx: ArrayView1<i64>,
+    values: Option<ArrayView1<f64>>,
+    mut out: ArrayViewMut1<f64>,
+) -> PyResult<()> {
+    match values {
+        None => {
+            for &i in idx {
+                let row = checked_index(i, w.nrows())?;
+                for (o, &x) in out.iter_mut().zip(w.row(row)) {
+                    *o += x;
+                }
+            }
+        }
+        Some(values) => {
+            for (&i, &value) in idx.iter().zip(values) {
+                let row = checked_index(i, w.nrows())?;
+                for (o, &x) in out.iter_mut().zip(w.row(row)) {
+                    *o += x * value;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[pyfunction]
+pub fn sparse_dot_actions<'py>(
+    py: Python<'py>,
+    w: PyReadonlyArray2<'py, f64>,
+    idx: PyReadonlyArray1<'py, i64>,
+    values: Option<PyReadonlyArray1<'py, f64>>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    let w = w.as_array();
+    let idx = idx.as_array();
+    let values = values.as_ref().map(|v| v.as_array());
+    if let Some(v) = &values {
+        check_values_shape(&idx.raw_dim(), &v.raw_dim())?;
+    }
+    let mut out = Array1::zeros(w.ncols());
+    add_rows(w, idx, values, out.view_mut())?;
+    Ok(out.into_pyarray(py))
+}
+
+#[pyfunction]
+pub fn sparse_dot_actions_batch<'py>(
+    py: Python<'py>,
+    w: PyReadonlyArray2<'py, f64>,
+    idx: PyReadonlyArray2<'py, i64>,
+    values: Option<PyReadonlyArray2<'py, f64>>,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let w = w.as_array();
+    let idx = idx.as_array();
+    let values = values.as_ref().map(|v| v.as_array());
+    if let Some(v) = &values {
+        check_values_shape(&idx.raw_dim(), &v.raw_dim())?;
+    }
+    let mut out = Array2::zeros((idx.nrows(), w.ncols()));
+    for (r, out_row) in out.rows_mut().into_iter().enumerate() {
+        add_rows(w, idx.row(r), values.as_ref().map(|v| v.row(r)), out_row)?;
+    }
+    Ok(out.into_pyarray(py))
 }
