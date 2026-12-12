@@ -64,14 +64,22 @@ class TileCoder(BaseRepresentation):
 
     def encode(self, s: npt.ArrayLike):
         arr = np.asarray(s, dtype=np.float64)
-        if arr.ndim != 1:
-            raise ValueError(f'expected a 1-D state, got shape {arr.shape}')
-
-        return self._core.encode(arr)
+        match arr.ndim:
+            case 1:
+                return self._core.encode(arr)
+            case 2:
+                return self._core.encode_batch(arr)
+            case _:
+                raise ValueError(f'expected a state or a batch of states, got shape {arr.shape}')
 
     def encode_dense(self, s: npt.ArrayLike):
-        dense = np.zeros(self.features())
-        dense[self.encode(s)] = self.value()
+        indices = self.encode(s)
+        dense = np.zeros((*indices.shape[:-1], self.features()))
+
+        # hashed tilings can collide within a state; each colliding tiling still contributes
+        rows = dense.reshape(-1, self.features())
+        cols = indices.reshape(rows.shape[0], indices.shape[-1])
+        np.add.at(rows, (np.arange(rows.shape[0])[:, None], cols), self.value())
 
         return dense
 
