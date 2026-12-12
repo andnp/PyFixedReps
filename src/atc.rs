@@ -344,3 +344,359 @@ impl AdaptiveTree {
         true
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tree(
+        lo: Vec<f64>,
+        hi: Vec<f64>,
+        tiles: Vec<u32>,
+        patience: u64,
+        max_tiles: Option<usize>,
+    ) -> AdaptiveTree {
+        AdaptiveTree::new(lo, hi, tiles, patience, Criterion::Value, max_tiles).expect("valid tree")
+    }
+
+    fn unit_line(tiles: u32, patience: u64) -> AdaptiveTree {
+        tree(vec![0.0], vec![1.0], vec![tiles], patience, None)
+    }
+
+    fn unit_square(tiles: [u32; 2], patience: u64) -> AdaptiveTree {
+        tree(
+            vec![0.0, 0.0],
+            vec![1.0, 1.0],
+            tiles.to_vec(),
+            patience,
+            None,
+        )
+    }
+
+    fn update(tree: &mut AdaptiveTree, x: &[f64], target: f64, alpha: f64) -> bool {
+        tree.update(x, target, alpha).expect("finite update")
+    }
+
+    fn value(tree: &AdaptiveTree, x: &[f64]) -> f64 {
+        tree.value(x).expect("valid input")
+    }
+
+    fn splits_within(tree: &mut AdaptiveTree, x: &[f64], calls: usize) -> bool {
+        (0..calls).any(|_| update(tree, x, 0.0, 0.0))
+    }
+
+    mod locating {
+        use super::*;
+
+        #[test]
+        fn first_dim_varies_fastest_across_the_grid() {
+            let t = unit_square([2, 3], 10);
+
+            assert_eq!(t.tiles(), 6);
+            assert_eq!(t.leaf(&[0.1, 0.1]), Ok(0));
+            assert_eq!(t.leaf(&[0.9, 0.1]), Ok(1));
+            assert_eq!(t.leaf(&[0.1, 0.9]), Ok(4));
+            assert_eq!(t.leaf(&[0.9, 0.9]), Ok(5));
+        }
+
+        #[test]
+        fn a_point_on_an_interior_edge_belongs_to_the_upper_cell() {
+            let t = tree(vec![10.0], vec![20.0], vec![2], 10, None);
+
+            assert_eq!(t.leaf(&[10.0]), Ok(0));
+            assert_eq!(t.leaf(&[15.0]), Ok(1));
+        }
+
+        #[test]
+        fn inputs_outside_the_range_use_the_boundary_tiles() {
+            let t = unit_square([2, 3], 10);
+
+            assert_eq!(t.leaf(&[-5.0, -5.0]), Ok(0));
+            assert_eq!(t.leaf(&[7.0, 7.0]), Ok(5));
+        }
+
+        #[test]
+        fn rejects_non_finite_input() {
+            let t = unit_line(2, 10);
+
+            assert_eq!(
+                t.leaf(&[f64::NAN]),
+                Err(AtcError::NonFinite { what: "input" })
+            );
+            assert_eq!(
+                t.leaf(&[f64::INFINITY]),
+                Err(AtcError::NonFinite { what: "input" })
+            );
+        }
+
+        #[test]
+        fn rejects_input_with_the_wrong_length() {
+            let t = unit_line(2, 10);
+
+            assert_eq!(
+                t.leaf(&[0.5, 0.5]),
+                Err(AtcError::DimMismatch {
+                    expected: 1,
+                    got: 2
+                })
+            );
+        }
+    }
+
+    mod updates {
+        use super::*;
+
+        #[test]
+        fn weight_moves_by_alpha_times_the_error() {
+            let mut t = unit_line(1, 100);
+
+            update(&mut t, &[0.25], 1.0, 0.5);
+            assert_eq!(value(&t, &[0.25]), 0.5);
+
+            update(&mut t, &[0.25], 1.0, 0.5);
+            assert_eq!(value(&t, &[0.25]), 0.75);
+        }
+
+        #[test]
+        fn only_the_sub_tile_on_the_input_side_is_updated() {
+            let mut lower = unit_line(1, 0);
+            update(&mut lower, &[0.25], 1.0, 1.0);
+            assert!(!update(&mut lower, &[0.25], 1.0, 0.0));
+            assert!(update(&mut lower, &[0.25], 1.0, 0.0));
+            assert_eq!(value(&lower, &[0.25]), 1.0);
+            assert_eq!(value(&lower, &[0.75]), 0.0);
+
+            let mut upper = unit_line(1, 0);
+            update(&mut upper, &[0.75], 1.0, 1.0);
+            assert!(!update(&mut upper, &[0.75], 1.0, 0.0));
+            assert!(update(&mut upper, &[0.75], 1.0, 0.0));
+            assert_eq!(value(&upper, &[0.25]), 0.0);
+            assert_eq!(value(&upper, &[0.75]), 1.0);
+        }
+    }
+
+    mod plateau {
+        use super::*;
+
+        #[test]
+        fn split_waits_for_more_than_patience_non_improving_updates() {
+            let mut t = unit_line(1, 3);
+            update(&mut t, &[0.25], 1.0, 1.0);
+
+            let results: Vec<bool> = (0..5).map(|_| update(&mut t, &[0.25], 1.0, 0.0)).collect();
+
+            assert_eq!(results, [false, false, false, false, true]);
+        }
+
+        #[test]
+        fn a_new_lowest_error_resets_the_plateau_count() {
+            let mut t = unit_line(1, 2);
+            update(&mut t, &[0.25], 1.0, 1.0);
+
+            let targets = [1.5, 1.75, 1.9, 1.4, 1.45, 1.5, 1.5];
+            let results: Vec<bool> = targets
+                .iter()
+                .map(|&target| update(&mut t, &[0.25], target, 0.0))
+                .collect();
+
+            assert_eq!(results, [false, false, false, false, false, false, true]);
+        }
+    }
+
+    mod splitting {
+        use super::*;
+
+        // Sub-tile gaps are 0.5 along dim 0 and 1.0 along dim 1, so dim 1 must win.
+        fn square_with_gaps() -> AdaptiveTree {
+            let mut t = unit_square([1, 1], 10);
+            update(&mut t, &[0.25, 0.25], 0.5, 1.0);
+            update(&mut t, &[0.75, 0.75], 1.0, 1.0);
+            update(&mut t, &[0.75, 0.25], 0.0, 1.0);
+            t
+        }
+
+        #[test]
+        fn split_halves_the_chosen_dim_and_keeps_the_lower_id() {
+            let mut t = square_with_gaps();
+
+            assert!(splits_within(&mut t, &[0.25, 0.25], 50));
+
+            assert_eq!(t.tiles(), 2);
+            assert_eq!(t.leaf(&[0.25, 0.25]), Ok(0));
+            assert_eq!(t.leaf(&[0.25, 0.75]), Ok(1));
+            assert_eq!(
+                t.bounds(),
+                [
+                    (vec![0.0, 0.0], vec![1.0, 0.5]),
+                    (vec![0.0, 0.5], vec![1.0, 1.0]),
+                ]
+            );
+        }
+
+        #[test]
+        fn children_take_the_sub_tile_weights_of_the_chosen_dim() {
+            let mut t = square_with_gaps();
+
+            assert!(splits_within(&mut t, &[0.25, 0.25], 50));
+
+            assert_eq!(value(&t, &[0.25, 0.25]), 0.0);
+            assert_eq!(value(&t, &[0.25, 0.75]), 1.0);
+        }
+
+        #[test]
+        fn no_split_when_every_sub_tile_gap_is_zero() {
+            let mut t = unit_line(1, 0);
+
+            assert!(!update(&mut t, &[0.25], 1.0, 0.0));
+            assert!(!update(&mut t, &[0.25], 1.0, 0.0));
+            assert!(!update(&mut t, &[0.25], 1.0, 0.0));
+
+            assert_eq!(t.tiles(), 1);
+        }
+
+        #[test]
+        fn max_tiles_caps_the_leaf_count() {
+            let mut t = tree(vec![0.0], vec![1.0], vec![1], 0, Some(2));
+            update(&mut t, &[0.25], 1.0, 1.0);
+
+            assert!(splits_within(&mut t, &[0.25], 50));
+            assert!(!splits_within(&mut t, &[0.25], 50));
+            assert_eq!(t.tiles(), 2);
+        }
+    }
+
+    mod validation {
+        use super::*;
+
+        #[test]
+        fn rejects_zero_dims() {
+            let e = AdaptiveTree::new(vec![], vec![], vec![], 1, Criterion::Value, None).err();
+
+            assert_eq!(e, Some(AtcError::NoDims));
+        }
+
+        #[test]
+        fn rejects_bounds_or_tiles_of_the_wrong_length() {
+            let hi_short = AdaptiveTree::new(
+                vec![0.0, 0.0],
+                vec![1.0],
+                vec![1, 1],
+                1,
+                Criterion::Value,
+                None,
+            )
+            .err();
+            let tiles_short = AdaptiveTree::new(
+                vec![0.0, 0.0],
+                vec![1.0, 1.0],
+                vec![1],
+                1,
+                Criterion::Value,
+                None,
+            )
+            .err();
+
+            assert_eq!(
+                hi_short,
+                Some(AtcError::DimMismatch {
+                    expected: 2,
+                    got: 1
+                })
+            );
+            assert_eq!(
+                tiles_short,
+                Some(AtcError::DimMismatch {
+                    expected: 2,
+                    got: 1
+                })
+            );
+        }
+
+        #[test]
+        fn rejects_empty_or_non_finite_ranges() {
+            let empty = AdaptiveTree::new(
+                vec![0.0, 1.0],
+                vec![1.0, 1.0],
+                vec![1, 1],
+                1,
+                Criterion::Value,
+                None,
+            )
+            .err();
+            let nan = AdaptiveTree::new(
+                vec![f64::NAN],
+                vec![1.0],
+                vec![1],
+                1,
+                Criterion::Value,
+                None,
+            )
+            .err();
+
+            assert_eq!(empty, Some(AtcError::EmptyRange { dim: 1 }));
+            assert_eq!(nan, Some(AtcError::NonFinite { what: "lo" }));
+        }
+
+        #[test]
+        fn rejects_zero_initial_tiles() {
+            let e = AdaptiveTree::new(
+                vec![0.0, 0.0],
+                vec![1.0, 1.0],
+                vec![1, 0],
+                1,
+                Criterion::Value,
+                None,
+            )
+            .err();
+
+            assert_eq!(e, Some(AtcError::ZeroTiles { dim: 1 }));
+        }
+
+        #[test]
+        fn rejects_a_grid_too_large_to_index() {
+            let e = AdaptiveTree::new(
+                vec![0.0; 3],
+                vec![1.0; 3],
+                vec![u32::MAX; 3],
+                1,
+                Criterion::Value,
+                None,
+            )
+            .err();
+
+            assert_eq!(e, Some(AtcError::TooManyTiles));
+        }
+
+        #[test]
+        fn rejects_max_tiles_below_the_initial_grid() {
+            let e = AdaptiveTree::new(
+                vec![0.0, 0.0],
+                vec![1.0, 1.0],
+                vec![2, 2],
+                1,
+                Criterion::Value,
+                Some(3),
+            )
+            .err();
+
+            assert_eq!(
+                e,
+                Some(AtcError::MaxTilesBelowInitial { max: 3, initial: 4 })
+            );
+        }
+
+        #[test]
+        fn rejects_non_finite_target_and_alpha() {
+            let mut t = unit_line(1, 10);
+
+            assert_eq!(
+                t.update(&[0.5], f64::NAN, 0.1),
+                Err(AtcError::NonFinite { what: "target" })
+            );
+            assert_eq!(
+                t.update(&[0.5], 1.0, f64::INFINITY),
+                Err(AtcError::NonFinite { what: "alpha" })
+            );
+        }
+    }
+}
