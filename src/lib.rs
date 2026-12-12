@@ -1,8 +1,7 @@
 use std::str::FromStr;
 
 use numpy::ndarray::{ArrayView1, ArrayView2, Array1, Zip};
-use numpy::{IntoPyArray, PyReadonlyArray2};
-use numpy::{PyArray1,PyReadonlyArray1};
+use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::prelude::*;
 
 mod tc;
@@ -41,35 +40,34 @@ fn apply_bounds(pos: ArrayView1<f64>, bounds: ArrayView2<f64>) -> Array1<f64> {
     out
 }
 
+#[pyfunction]
+fn get_tc_indices<'py>(
+    py: Python<'py>,
+    dims: u32,
+    tiles: PyReadonlyArray1<'py, u32>,
+    tilings: u32,
+    bounds: PyReadonlyArray2<'py, f64>,
+    offsets: PyReadonlyArray2<'py, f64>,
+    bound_strats: Vec<String>,
+    pos: PyReadonlyArray1<'py, f64>,
+) -> Bound<'py, PyArray1<u32>> {
+    let offsets = offsets.as_array();
+    let pos = pos.as_array();
+    let bounds = bounds.as_array();
+    let tiles = tiles.as_array();
+    let bound_strats: Vec<BoundStrat> = bound_strats
+        .iter()
+        .map(|v| BoundStrat::from_str(v).expect("Unknown bounding strategy!"))
+        .collect();
+
+    let pos = apply_bounds(pos, bounds);
+    let res = py.detach(|| tc::get_tc_indices(dims, &tiles, tilings, &offsets, &bound_strats, &pos));
+    res.into_pyarray(py)
+}
+
 /// A Python module implemented in Rust.
 #[pymodule]
-fn rust(_py: Python, m: &PyModule) -> PyResult<()> {
-    #[pyfn(m)]
-    #[pyo3(name="get_tc_indices")]
-    fn test_py<'py>(
-        py: Python<'py>,
-        dims: u32,
-        tiles: PyReadonlyArray1<u32>,
-        tilings: u32,
-        bounds: PyReadonlyArray2<f64>,
-        offsets: PyReadonlyArray2<f64>,
-        bound_strats: Vec<&str>,
-        pos: PyReadonlyArray1<f64>,
-    ) -> &'py PyArray1<u32> {
-        let offsets = offsets.as_array();
-        let pos = pos.as_array();
-        let bounds = bounds.as_array();
-        let tiles = tiles.as_array();
-        let bound_strats: Vec<BoundStrat> =
-            bound_strats
-                .iter()
-                .map(|v| BoundStrat::from_str(&v).expect("Unknown bounding strategy!"))
-                .collect();
-
-        let pos = apply_bounds(pos, bounds);
-        let res = py.allow_threads(|| tc::get_tc_indices(dims, &tiles, tilings, &offsets, &bound_strats, &pos));
-        res.into_pyarray(py)
-    }
-
+fn rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(get_tc_indices, m)?)?;
     Ok(())
 }
