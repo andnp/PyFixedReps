@@ -4,6 +4,8 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use rayon::prelude::*;
 
+mod adaptive;
+mod atc;
 mod plan;
 mod rbf;
 mod sparse;
@@ -157,5 +159,6 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sparse::sparse_add_batch, m)?)?;
     m.add_class::<tile_coder::TileCoderCore>()?;
     m.add_class::<traces::SparseTraces>()?;
+    m.add_class::<adaptive::AdaptiveTileCoderCore>()?;
     Ok(())
 }
