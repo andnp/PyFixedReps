@@ -19,6 +19,7 @@ class Tiling:
     tilings: int = 1
     offset: Offset = 'asymmetric'
     bound: Bound | Sequence[Bound] = 'clip'
+    hash_size: int | None = None
 
 
 class TileCoder(BaseRepresentation):
@@ -118,7 +119,7 @@ def _group(tiling: Tiling, rng: np.random.Generator, discrete: Mapping[int, int]
         'discrete': is_discrete,
         'tilings': tiling.tilings,
         'offsets': offsets,
-        'hash_size': None,
+        'hash_size': tiling.hash_size,
     }
 
 
