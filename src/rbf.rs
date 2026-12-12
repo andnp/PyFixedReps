@@ -1,0 +1,42 @@
+use numpy::ndarray::{Array1, ArrayView1, ArrayView2};
+
+pub fn gaussian(x: ArrayView1<f64>, centers: ArrayView2<f64>, width: f64) -> Array1<f64> {
+    let denom = width * width;
+
+    centers
+        .rows()
+        .into_iter()
+        .map(|c| {
+            let sq: f64 = x.iter().zip(c.iter()).map(|(a, b)| (a - b) * (a - b)).sum();
+            (-sq / denom).exp()
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use numpy::ndarray::array;
+
+    use super::gaussian;
+
+    #[test]
+    fn point_on_center_is_one() {
+        let centers = array![[0.0, 0.0], [1.0, 2.0]];
+        let out = gaussian(array![1.0, 2.0].view(), centers.view(), 0.5);
+        assert_eq!(out[1], 1.0);
+    }
+
+    #[test]
+    fn unit_distance_with_unit_width_is_exp_minus_one() {
+        let centers = array![[0.0, 0.0]];
+        let out = gaussian(array![1.0, 0.0].view(), centers.view(), 1.0);
+        assert!((out[0] - (-1.0f64).exp()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn output_has_one_entry_per_center() {
+        let centers = array![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]];
+        let out = gaussian(array![0.5, 0.5].view(), centers.view(), 1.0);
+        assert_eq!(out.len(), 3);
+    }
+}
