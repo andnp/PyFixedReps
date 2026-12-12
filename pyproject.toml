@@ -10,11 +10,13 @@ version_files = ["pyproject.toml", "README.md"]
 ignore = ["N999"]
 
 [tool.pyright]
-include = ['src']
+include = ["PyFixedReps", "tests"]
 venvPath = '.'
 venv = '.venv'
 typeCheckingMode = 'standard'
-useLibraryCodeForTypes = true
+
+[tool.pyrefly]
+project-includes = ["PyFixedReps", "tests"]
 
 [tool.maturin]
 features = ["pyo3/extension-module"]
@@ -49,6 +51,7 @@ dev = [
     "maturin>=1.15,<2.0",
     "pre-commit>=4",
     "pyright>=1.1.400",
+    "pyrefly>=0.40",
     "pytest>=8",
     "pytest-benchmark>=5",
     "ruff>=0.12",

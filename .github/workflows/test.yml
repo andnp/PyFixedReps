@@ -36,5 +36,7 @@ jobs:
       with:
         pylance-version: latest-release
 
+    - run: uv run pyrefly check
+
     - name: Test
       run: uv run pytest
