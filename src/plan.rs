@@ -810,4 +810,119 @@ mod tests {
             );
         }
     }
+
+    mod hashed {
+        use super::*;
+
+        fn hashed_group(
+            axes: Vec<Axis>,
+            tilings: u32,
+            offsets: Vec<f64>,
+            hash_size: u64,
+        ) -> GroupSpec {
+            GroupSpec {
+                axes,
+                tilings,
+                offsets,
+                hash_size: Some(hash_size),
+            }
+        }
+
+        fn thousand_tile_axes(dims: usize) -> Vec<Axis> {
+            (0..dims).map(|d| axis(d, 1000, Bound::Clip)).collect()
+        }
+
+        #[test]
+        fn indices_stay_within_the_hash_slots() {
+            let plan = unit_plan(
+                2,
+                vec![hashed_group(
+                    vec![axis(0, 4, Bound::Clip), axis(1, 4, Bound::Clip)],
+                    3,
+                    vec![0.0; 6],
+                    7,
+                )],
+            );
+            assert_eq!(plan.features(), 7);
+
+            for k in 0..50 {
+                let x = [k as f64 / 50.0, (k * 7 % 50) as f64 / 50.0];
+                for index in encode(&plan, &x) {
+                    assert!((0..7).contains(&index));
+                }
+            }
+        }
+
+        #[test]
+        fn same_input_gives_same_indices_across_plans() {
+            let groups = || {
+                vec![hashed_group(
+                    vec![axis(0, 8, Bound::Clip)],
+                    4,
+                    vec![0.0; 4],
+                    13,
+                )]
+            };
+            let first = unit_plan(1, groups());
+            let second = unit_plan(1, groups());
+
+            assert_eq!(encode(&first, &[0.42]), encode(&second, &[0.42]));
+            assert_eq!(encode(&first, &[0.42]), encode(&first, &[0.42]));
+        }
+
+        #[test]
+        fn rejects_zero_hash_size() {
+            let e = plan_error(
+                vec![0.0],
+                vec![1.0],
+                vec![hashed_group(vec![axis(0, 2, Bound::Clip)], 1, vec![0.0], 0)],
+            );
+
+            assert_eq!(e, PlanError::ZeroHashSize { group: 0 });
+        }
+
+        #[test]
+        fn hashed_group_after_exact_group_starts_at_its_base() {
+            let plan = unit_plan(
+                1,
+                vec![
+                    group(vec![axis(0, 4, Bound::Clip)], 1, vec![0.0]),
+                    hashed_group(vec![axis(0, 2, Bound::Clip)], 2, vec![0.0, 0.0], 5),
+                ],
+            );
+            assert_eq!(plan.features(), 9);
+
+            for k in 0..20 {
+                let out = encode(&plan, &[k as f64 / 20.0]);
+                assert!((0..4).contains(&out[0]));
+                assert!((4..9).contains(&out[1]));
+                assert!((4..9).contains(&out[2]));
+            }
+        }
+
+        #[test]
+        fn huge_cross_product_is_accepted_only_when_hashed() {
+            let dims = 30;
+            let hashed = Plan::new(
+                vec![0.0; dims],
+                vec![1.0; dims],
+                vec![hashed_group(
+                    thousand_tile_axes(dims),
+                    1,
+                    vec![0.0; dims],
+                    4096,
+                )],
+            )
+            .unwrap();
+            assert_eq!(hashed.features(), 4096);
+            assert!((0..4096).contains(&encode(&hashed, &[0.5; 30])[0]));
+
+            let e = plan_error(
+                vec![0.0; dims],
+                vec![1.0; dims],
+                vec![group(thousand_tile_axes(dims), 1, vec![0.0; dims])],
+            );
+            assert_eq!(e, PlanError::Overflow { group: 0 });
+        }
+    }
 }
