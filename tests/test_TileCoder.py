@@ -274,6 +274,64 @@ class TestHashing:
         assert 0 <= indices[0] < 1000
 
 
+class TestBatch:
+    def test_batch_matches_stacked_single_states(self):
+        """Encoding a small batch returns the same rows as encoding each state alone."""
+        tc = TileCoder(3, [Tiling(dims=[0, 1, 2], tiles=4, tilings=2), Tiling(dims=[0], tiles=3)])
+        states = np.random.default_rng(1).random((5, 3))
+
+        batch = tc.encode(states)
+
+        assert batch.shape == (5, tc.active())
+        assert np.array_equal(batch, np.stack([tc.encode(x) for x in states]))
+
+    def test_large_batch_takes_the_parallel_path_and_matches_singles(self):
+        """A batch above the parallel threshold encodes every row identically to single-state calls."""
+        tc = TileCoder(3, [Tiling(dims=[0, 1, 2], tiles=4, tilings=2), Tiling(dims=[0], tiles=3)])
+        states = np.random.default_rng(2).random((3000, 3))
+
+        batch = tc.encode(states)
+
+        assert batch.shape == (3000, tc.active())
+        assert np.array_equal(batch, np.stack([tc.encode(x) for x in states]))
+
+    def test_batch_error_names_the_offending_row(self):
+        """A bad state in the middle of a large batch is reported by its row number."""
+        tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=2)])
+        states = np.random.default_rng(3).random((3000, 2))
+        states[2500, 1] = np.nan
+
+        with pytest.raises(ValueError, match='row 2500'):
+            tc.encode(states)
+
+    def test_empty_batch_gives_zero_rows(self):
+        """A (0, dims) batch encodes to (0, active) indices and (0, features) dense rows."""
+        tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=2, tilings=3)])
+        empty = np.zeros((0, 2))
+
+        assert tc.encode(empty).shape == (0, 3)
+        assert tc.encode_dense(empty).shape == (0, tc.features())
+
+    def test_encode_dense_batch_matches_stacked_single_dense(self):
+        """Dense batch rows equal the dense encodings of each state."""
+        tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=3, tilings=2)])
+        states = np.random.default_rng(4).random((7, 2))
+
+        batch = tc.encode_dense(states)
+
+        assert np.allclose(batch, np.stack([tc.encode_dense(x) for x in states]))
+
+    def test_encode_dense_accumulates_hash_collisions(self):
+        """Tilings hashed into the same slot each add their value, single or batched.
+
+        With one slot every tiling collides, so the slot holds the full active mass.
+        """
+        tc = TileCoder(1, [Tiling(dims=[0], tiles=4, tilings=3, hash_size=1)], scale_output=False)
+
+        assert np.allclose(tc.encode_dense([0.5]), [3.0])
+        assert np.allclose(tc.encode_dense([[0.1], [0.9]]), [[3.0], [3.0]])
+
+
 class TestValidation:
     def test_empty_tiling_list_is_rejected(self):
         """A coder with no tilings has nothing to encode and is refused up front."""
