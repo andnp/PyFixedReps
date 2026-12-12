@@ -1,10 +1,13 @@
 import numpy as np
 import numpy.typing as npt
 
+from PyFixedReps._rust import SparseTraces
 from PyFixedReps._rust import sparse_add as _sparse_add
 from PyFixedReps._rust import sparse_add_batch as _sparse_add_batch
 from PyFixedReps._rust import sparse_dot as _sparse_dot
 from PyFixedReps._rust import sparse_dot_batch as _sparse_dot_batch
+
+__all__ = ['SparseTraces', 'sparse_add', 'sparse_dot']
 
 
 def _weights(w: np.ndarray, action: int | None):

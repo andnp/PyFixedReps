@@ -3,11 +3,11 @@ use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2, PyReadwri
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
-fn checked_indices(idx: ArrayView1<i64>, len: usize) -> PyResult<Vec<usize>> {
+pub(crate) fn checked_indices(idx: ArrayView1<i64>, len: usize) -> PyResult<Vec<usize>> {
     idx.iter().map(|&i| checked_index(i, len)).collect()
 }
 
-fn checked_index(idx: i64, len: usize) -> PyResult<usize> {
+pub(crate) fn checked_index(idx: i64, len: usize) -> PyResult<usize> {
     usize::try_from(idx)
         .ok()
         .filter(|&i| i < len)
