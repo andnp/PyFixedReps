@@ -1,7 +1,11 @@
 use numpy::ndarray::ArrayView1;
-use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2};
+use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2, PyReadwriteArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+
+fn checked_indices(idx: ArrayView1<i64>, len: usize) -> PyResult<Vec<usize>> {
+    idx.iter().map(|&i| checked_index(i, len)).collect()
+}
 
 fn checked_index(idx: i64, len: usize) -> PyResult<usize> {
     usize::try_from(idx)
@@ -44,4 +48,51 @@ pub fn sparse_dot_batch<'py>(
         .map(|row| dot(w, row, scale))
         .collect::<PyResult<Vec<f64>>>()?;
     Ok(rows.into_pyarray(py))
+}
+
+#[pyfunction]
+pub fn sparse_add(
+    mut w: PyReadwriteArray1<'_, f64>,
+    idx: PyReadonlyArray1<'_, i64>,
+    delta: f64,
+    scale: f64,
+) -> PyResult<()> {
+    let mut w = w.as_array_mut();
+    let indices = checked_indices(idx.as_array(), w.len())?;
+    let step = delta * scale;
+    for i in indices {
+        w[i] += step;
+    }
+    Ok(())
+}
+
+#[pyfunction]
+pub fn sparse_add_batch(
+    mut w: PyReadwriteArray1<'_, f64>,
+    idx: PyReadonlyArray2<'_, i64>,
+    delta: PyReadonlyArray1<'_, f64>,
+    scale: f64,
+) -> PyResult<()> {
+    let idx = idx.as_array();
+    let delta = delta.as_array();
+    if delta.len() != idx.nrows() {
+        return Err(PyValueError::new_err(format!(
+            "delta has {} entries but idx has {} rows",
+            delta.len(),
+            idx.nrows()
+        )));
+    }
+    let mut w = w.as_array_mut();
+    let rows = idx
+        .rows()
+        .into_iter()
+        .map(|row| checked_indices(row, w.len()))
+        .collect::<PyResult<Vec<Vec<usize>>>>()?;
+    for (row, &d) in rows.iter().zip(&delta) {
+        let step = d * scale;
+        for &i in row {
+            w[i] += step;
+        }
+    }
+    Ok(())
 }
