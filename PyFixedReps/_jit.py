@@ -12,6 +12,6 @@ def try2jit[T: Callable[..., Any]](f: T) -> T:
         global _has_warned
         if not _has_warned:
             _has_warned = True
-            logging.getLogger('PyFixedReps').warn('Could not jit compile --- expect slow performance')
+            logging.getLogger('PyFixedReps').warning('Could not jit compile --- expect slow performance')
 
         return f
