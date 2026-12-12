@@ -24,7 +24,7 @@ jobs:
           target: ${{ matrix.target }}
           manylinux: auto
           sccache: 'true'
-          args: --release --out dist -i python3.13 python3.14 python3.15
+          args: --release --out dist -i python3.13 python3.14 python3.15 python3.14t python3.15t
 
       - name: Upload wheels
         uses: actions/upload-artifact@v7
@@ -53,6 +53,8 @@ jobs:
             3.13
             3.14
             3.15
+            3.14t
+            3.15t
 
       - name: Build wheels
         uses: PyO3/maturin-action@v1
