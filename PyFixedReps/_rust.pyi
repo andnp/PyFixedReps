@@ -12,6 +12,9 @@ def rbf_sparse_batch(
     x: np.ndarray, centers: np.ndarray, widths: np.ndarray, k: int
 ) -> tuple[np.ndarray, np.ndarray]: ...
 
+def sparse_dot(w: np.ndarray, idx: np.ndarray, scale: float) -> float: ...
+def sparse_dot_batch(w: np.ndarray, idx: np.ndarray, scale: float) -> np.ndarray: ...
+
 class TileCoderCore:
     def __init__(
         self,
