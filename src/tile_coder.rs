@@ -10,6 +10,7 @@ struct GroupArgs {
     inputs: Vec<usize>,
     tiles: Vec<u32>,
     wrap: Vec<bool>,
+    discrete: Vec<bool>,
     tilings: u32,
     offsets: Vec<f64>,
 }
@@ -27,9 +28,10 @@ impl TileCoderCore {
             .into_iter()
             .enumerate()
             .map(|(g, args)| -> PyResult<GroupSpec> {
-                if args.tiles.len() != args.inputs.len() || args.wrap.len() != args.inputs.len() {
+                let n = args.inputs.len();
+                if args.tiles.len() != n || args.wrap.len() != n || args.discrete.len() != n {
                     return Err(PyValueError::new_err(format!(
-                        "group {g}: inputs, tiles and wrap must have the same length"
+                        "group {g}: inputs, tiles, wrap and discrete must have the same length"
                     )));
                 }
                 let axes = args
@@ -37,14 +39,24 @@ impl TileCoderCore {
                     .iter()
                     .zip(&args.tiles)
                     .zip(&args.wrap)
-                    .map(|((&input, &tiles), &wrap)| Axis::Continuous {
-                        input,
-                        tiles,
-                        bound: if wrap {
-                            plan::Bound::Wrap
+                    .zip(&args.discrete)
+                    .map(|(((&input, &tiles), &wrap), &discrete)| {
+                        if discrete {
+                            Axis::Discrete {
+                                input,
+                                cardinality: tiles,
+                            }
                         } else {
-                            plan::Bound::Clip
-                        },
+                            Axis::Continuous {
+                                input,
+                                tiles,
+                                bound: if wrap {
+                                    plan::Bound::Wrap
+                                } else {
+                                    plan::Bound::Clip
+                                },
+                            }
+                        }
                     })
                     .collect();
                 Ok(GroupSpec {
