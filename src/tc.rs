@@ -20,7 +20,7 @@ fn get_tiling_index(
     dims: u32,
     tiles_per_tiling: u32,
     tiles_per_dim: &ArrayView1<u32>,
-    bound_strats: &Vec<BoundStrat>,
+    bound_strats: &[BoundStrat],
     pos: &Array1<f64>,
 ) -> u32 {
     let mut ind = 0;
@@ -45,7 +45,7 @@ pub fn get_tc_indices(
     tiles: &ArrayView1<u32>,
     tilings: u32,
     offsets: &ArrayView2<f64>,
-    bound_strats: &Vec<BoundStrat>,
+    bound_strats: &[BoundStrat],
     pos: &Array1<f64>,
 ) -> Array1<u32> {
     let tiles_per_tiling = tiles.product();
