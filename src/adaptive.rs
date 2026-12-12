@@ -6,7 +6,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use rayon::prelude::*;
 
-use crate::atc::{AdaptiveTree, AtcError, Criterion};
+use crate::atc::{AdaptiveTree, AtcError, AtcState, Criterion, LeafState, NodeState};
 
 const PARALLEL_MIN_ROWS: usize = 1024;
 
@@ -46,6 +46,28 @@ fn map_rows<T: Send>(
     });
     results.map_err(|e| PyValueError::new_err(e.to_string()))
 }
+
+type State = (
+    Vec<f64>,
+    Vec<f64>,
+    Vec<u32>,
+    Vec<usize>,
+    Vec<NodeState>,
+    Vec<LeafState>,
+    u64,
+    u64,
+    String,
+    Option<usize>,
+);
+
+type NewArgs = (
+    Vec<f64>,
+    Vec<f64>,
+    Vec<u32>,
+    u64,
+    &'static str,
+    Option<usize>,
+);
 
 #[pyclass(module = "PyFixedReps._rust")]
 pub struct AdaptiveTileCoderCore {
@@ -131,6 +153,48 @@ impl AdaptiveTileCoderCore {
 
     fn tiles(&self) -> usize {
         self.tree.tiles()
+    }
+
+    // __setstate__ replaces the whole tree, so the constructor only has to be valid.
+    fn __getnewargs__(&self) -> NewArgs {
+        (vec![0.0], vec![1.0], vec![1], 0, "value", None)
+    }
+
+    fn __getstate__(&self) -> State {
+        let s = self.tree.to_state();
+        (
+            s.lo,
+            s.inv_span,
+            s.grid,
+            s.roots,
+            s.nodes,
+            s.leaves,
+            s.patience,
+            s.plateau,
+            s.criterion.name().to_string(),
+            s.max_tiles,
+        )
+    }
+
+    fn __setstate__(&mut self, state: State) -> PyResult<()> {
+        let (lo, inv_span, grid, roots, nodes, leaves, patience, plateau, criterion, max_tiles) =
+            state;
+        let criterion =
+            Criterion::parse(&criterion).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.tree = AdaptiveTree::from_state(AtcState {
+            lo,
+            inv_span,
+            grid,
+            roots,
+            nodes,
+            leaves,
+            patience,
+            plateau,
+            criterion,
+            max_tiles,
+        })
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(())
     }
 
     fn bounds<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<f64>>> {
