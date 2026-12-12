@@ -1,7 +1,17 @@
 import numpy as np
 import pytest
 
-from PyFixedReps import TileCoder, Tiling, full, pairs, singletons
+from PyFixedReps import (
+    Fourier,
+    Polynomial,
+    RandomFourier,
+    TileCoder,
+    Tiling,
+    full,
+    pairs,
+    singletons,
+)
+from PyFixedReps.RBF import RBF
 
 
 @pytest.mark.parametrize('dims', [2, 8])
@@ -55,3 +65,75 @@ def test_benchmark_encode_hashed_full(benchmark):
 
     benchmark.group = 'tc-encode-hashed-full-d16-t8'
     benchmark(tc.encode, x)
+
+
+def test_benchmark_rbf_encode(benchmark):
+    rbf = RBF(np.random.default_rng(0).random((256, 4)), width=0.5)
+    x = np.full(4, 0.37)
+
+    benchmark.group = 'rbf-encode-k256-d4'
+    benchmark(rbf.encode, x)
+
+
+def test_benchmark_rbf_encode_batch(benchmark):
+    rbf = RBF(np.random.default_rng(0).random((256, 4)), width=0.5)
+    states = np.random.default_rng(1).random((10_000, 4))
+
+    benchmark.group = 'rbf-encode-batch-n10000-k256-d4'
+    benchmark(rbf.encode, states)
+
+
+def test_benchmark_rbf_encode_sparse(benchmark):
+    rbf = RBF(np.random.default_rng(0).random((256, 4)), width=0.5, k_nearest=8)
+    x = np.full(4, 0.37)
+
+    benchmark.group = 'rbf-sparse-k8-k256-d4'
+    benchmark(rbf.encode_sparse, x)
+
+
+def test_benchmark_fourier_encode(benchmark):
+    fourier = Fourier(4, 4)
+    x = np.full(4, 0.37)
+
+    benchmark.group = 'fourier-encode-o4-d4'
+    benchmark(fourier.encode, x)
+
+
+def test_benchmark_fourier_encode_batch(benchmark):
+    fourier = Fourier(4, 4)
+    states = np.random.default_rng(0).random((10_000, 4))
+
+    benchmark.group = 'fourier-encode-batch-n10000-o4-d4'
+    benchmark(fourier.encode, states)
+
+
+def test_benchmark_polynomial_encode(benchmark):
+    polynomial = Polynomial(4, 4)
+    x = np.full(4, 0.37)
+
+    benchmark.group = 'polynomial-encode-o4-d4'
+    benchmark(polynomial.encode, x)
+
+
+def test_benchmark_polynomial_encode_batch(benchmark):
+    polynomial = Polynomial(4, 4)
+    states = np.random.default_rng(0).random((10_000, 4))
+
+    benchmark.group = 'polynomial-encode-batch-n10000-o4-d4'
+    benchmark(polynomial.encode, states)
+
+
+def test_benchmark_random_fourier_encode(benchmark):
+    rf = RandomFourier(4, 256, width=0.5, seed=0)
+    x = np.full(4, 0.37)
+
+    benchmark.group = 'random-fourier-encode-f256-d4'
+    benchmark(rf.encode, x)
+
+
+def test_benchmark_random_fourier_encode_batch(benchmark):
+    rf = RandomFourier(4, 256, width=0.5, seed=0)
+    states = np.random.default_rng(0).random((10_000, 4))
+
+    benchmark.group = 'random-fourier-encode-batch-n10000-f256-d4'
+    benchmark(rf.encode, states)
