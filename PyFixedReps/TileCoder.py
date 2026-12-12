@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -28,15 +28,23 @@ class TileCoder(BaseRepresentation):
         tilings: Sequence[Tiling],
         *,
         input_ranges: Sequence[tuple[float, float] | None] | None = None,
+        discrete: Mapping[int, int] | None = None,
         seed: int | None = None,
         scale_output: bool = True,
     ):
         if len(tilings) == 0:
             raise ValueError('TileCoder needs at least one Tiling')
 
+        discrete = dict(discrete or {})
+        for dim, cardinality in discrete.items():
+            if not 0 <= dim < dims:
+                raise ValueError(f'discrete dim {dim} is outside the {dims} input dims')
+            if cardinality < 1:
+                raise ValueError(f'discrete dim {dim} needs a cardinality of at least 1')
+
         rng = np.random.default_rng(seed)
         lo, hi = _ranges(dims, input_ranges)
-        groups = [_group(tiling, rng) for tiling in tilings]
+        groups = [_group(tiling, rng, discrete) for tiling in tilings]
 
         self._core = TileCoderCore(lo, hi, groups)
         self._scale_output = scale_output
@@ -78,17 +86,16 @@ def _ranges(dims: int, input_ranges: Sequence[tuple[float, float] | None] | None
     return [lo for lo, _ in ranges], [hi for _, hi in ranges]
 
 
-def _group(tiling: Tiling, rng: np.random.Generator):
+def _group(tiling: Tiling, rng: np.random.Generator, discrete: Mapping[int, int]):
     dims = list(tiling.dims)
     n = len(dims)
     if n == 0:
         raise ValueError('Tiling.dims must not be empty')
 
+    is_discrete = [d in discrete for d in dims]
     tiles = [tiling.tiles] * n if isinstance(tiling.tiles, int) else list(tiling.tiles)
     if len(tiles) != n:
         raise ValueError(f'Tiling.tiles has {len(tiles)} entries for {n} dims')
-    if any(t < 1 for t in tiles):
-        raise ValueError('Tiling.tiles must be at least 1')
 
     bounds = [tiling.bound] * n if isinstance(tiling.bound, str) else list(tiling.bound)
     if len(bounds) != n:
@@ -97,14 +104,18 @@ def _group(tiling: Tiling, rng: np.random.Generator):
         if b not in ('clip', 'wrap'):
             raise ValueError(f"unknown bound {b!r}; expected 'clip' or 'wrap'")
 
-    widths = 1.0 / np.asarray(tiles, dtype=np.float64)
+    continuous_tiles = [t for t, disc in zip(tiles, is_discrete) if not disc]
+    if any(t < 1 for t in continuous_tiles):
+        raise ValueError('Tiling.tiles must be at least 1')
+
+    widths = 1.0 / np.asarray(continuous_tiles, dtype=np.float64)
     offsets = _offsets(tiling, widths, rng)
 
     return {
         'inputs': dims,
-        'tiles': tiles,
-        'wrap': [b == 'wrap' for b in bounds],
-        'discrete': [False] * n,
+        'tiles': [discrete[d] if disc else t for d, t, disc in zip(dims, tiles, is_discrete)],
+        'wrap': [not disc and b == 'wrap' for b, disc in zip(bounds, is_discrete)],
+        'discrete': is_discrete,
         'tilings': tiling.tilings,
         'offsets': offsets,
         'hash_size': None,
