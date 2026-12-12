@@ -233,7 +233,7 @@ Use it when the right resolution varies across the state space, such as near a s
 
 ```python
 import numpy as np
-from PyFixedReps import IFDD, TileCoder, grow, singletons, sparse_dot
+from PyFixedReps import IFDD, TileCoder, singletons, sparse_dot
 
 base = TileCoder(2, singletons([0, 1], tiles=4, tilings=2))
 ifdd = IFDD(base, threshold=0.5)
@@ -242,12 +242,12 @@ w = np.zeros(ifdd.features())
 x = np.array([0.2, 0.7])
 td_error = 1.0
 added = ifdd.discover(x, td_error)  # rows of [new, parent_g, parent_h]
-w = grow(w, added)                  # each new weight starts at θ_g + θ_h
+w = ifdd.grow(w, added)             # each new weight starts at θ_g + θ_h
 
 value = sparse_dot(w, ifdd.encode(x))
 ```
 
-Call `discover` on the state you just updated, with its TD error. Then call `grow` before the next update, so that the weights match the new feature count. `encode` returns a variable-length index array for each state.
+Call `discover` on the state you just updated, with its TD error. Then call `ifdd.grow` before the next update, so that the weights match the new feature count. `encode` returns a variable-length index array for each state.
 
 Use iFDD when a linear learner needs conjunctions of base features but you do not know which ones matter.
 
@@ -357,7 +357,7 @@ print(tc.features())  # 16
 - Whiteson, Taylor & Stone (2007). *Adaptive Tile Coding for Value Function Approximation*. UT Austin AI-TR-07-339. Implemented by `AdaptiveTileCoder`.
 - Sherstov & Stone (2005). *Function Approximation via Tile Coding: Automating Parameter Choice*. SARA. Background for choosing tile counts. No class implements it directly.
 - Konidaris, Osentoski & Thomas (2011). *Value Function Approximation in Reinforcement Learning Using the Fourier Basis*. AAAI. Implemented by `Fourier`.
-- Geramifard, Doshi, Redding, Roy & How (2011). *Online Discovery of Feature Dependencies*. ICML. Implemented by `IFDD` and `grow`.
+- Geramifard, Doshi, Redding, Roy & How (2011). *Online Discovery of Feature Dependencies*. ICML. Implemented by `IFDD`.
 - Rahimi & Recht (2007). *Random Features for Large-Scale Kernel Machines*. NeurIPS. Implemented by `RandomFourier`.
 - Mahadevan & Maggioni (2007). *Proto-value Functions*. JMLR. Implemented by `ProtoValueFunctions`.
 - Kanerva (1988). *Sparse Distributed Memory*. MIT Press. Implemented by `Kanerva`.
