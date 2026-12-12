@@ -3,7 +3,16 @@ use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
-use crate::ifdd::FeatureStore;
+use crate::ifdd::{FeatureStore, FeatureStoreState};
+
+type NewArgs = (usize, f64, Option<usize>);
+type State = (
+    usize,
+    f64,
+    Option<usize>,
+    Vec<Vec<usize>>,
+    Vec<(Vec<usize>, f64)>,
+);
 
 fn indices(x: &PyReadonlyArray1<'_, i64>) -> PyResult<Vec<usize>> {
     x.as_array()
@@ -64,5 +73,34 @@ impl IfddCore {
         let rows = Array2::from_shape_vec((added.len(), 3), flat)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok(rows.into_pyarray(py))
+    }
+
+    // __setstate__ replaces the whole store, so the constructor only has to be valid.
+    fn __getnewargs__(&self) -> NewArgs {
+        (1, 0.0, None)
+    }
+
+    fn __getstate__(&self) -> State {
+        let s = self.store.to_state();
+        (
+            s.base,
+            s.threshold,
+            s.max_features,
+            s.conjunctions,
+            s.relevance,
+        )
+    }
+
+    fn __setstate__(&mut self, state: State) -> PyResult<()> {
+        let (base, threshold, max_features, conjunctions, relevance) = state;
+        self.store = FeatureStore::from_state(FeatureStoreState {
+            base,
+            threshold,
+            max_features,
+            conjunctions,
+            relevance,
+        })
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(())
     }
 }

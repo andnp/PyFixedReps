@@ -10,6 +10,7 @@ pub enum IfddError {
     BaseOutOfRange { index: usize, base: usize },
     NonFiniteTdError,
     FeatureOutOfRange { id: usize, features: usize },
+    InvalidState(&'static str),
 }
 
 impl fmt::Display for IfddError {
@@ -30,8 +31,18 @@ impl fmt::Display for IfddError {
             Self::FeatureOutOfRange { id, features } => {
                 write!(f, "feature id {id} is out of range for {features} features")
             }
+            Self::InvalidState(reason) => write!(f, "invalid iFDD state: {reason}"),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FeatureStoreState {
+    pub base: usize,
+    pub threshold: f64,
+    pub max_features: Option<usize>,
+    pub conjunctions: Vec<Vec<usize>>,
+    pub relevance: Vec<(Vec<usize>, f64)>,
 }
 
 pub struct FeatureStore {
@@ -72,6 +83,63 @@ impl FeatureStore {
 
     pub fn features(&self) -> usize {
         self.base + self.conjunctions.len()
+    }
+
+    pub fn to_state(&self) -> FeatureStoreState {
+        let mut relevance: Vec<(Vec<usize>, f64)> = self
+            .relevance
+            .iter()
+            .map(|(set, &value)| (set.clone(), value))
+            .collect();
+        relevance.sort_by(|a, b| a.0.cmp(&b.0));
+        FeatureStoreState {
+            base: self.base,
+            threshold: self.threshold,
+            max_features: self.max_features,
+            conjunctions: self.conjunctions.clone(),
+            relevance,
+        }
+    }
+
+    pub fn from_state(state: FeatureStoreState) -> Result<Self, IfddError> {
+        let mut store = Self::new(state.base, state.threshold, state.max_features)?;
+        for set in state.conjunctions {
+            store.check_set(&set)?;
+            if store.lookup.contains_key(&set) {
+                return Err(IfddError::InvalidState("duplicate conjunction"));
+            }
+            let k = store.conjunctions.len();
+            for &m in &set {
+                store.by_member[m].push(k);
+            }
+            store.lookup.insert(set.clone(), store.base + k);
+            store.conjunctions.push(set);
+        }
+        for (set, value) in state.relevance {
+            store.check_set(&set)?;
+            if store.lookup.contains_key(&set) {
+                return Err(IfddError::InvalidState(
+                    "relevance recorded for a conjunction",
+                ));
+            }
+            store.relevance.insert(set, value);
+        }
+        Ok(store)
+    }
+
+    fn check_set(&self, set: &[usize]) -> Result<(), IfddError> {
+        if set.len() < 2 || !set.windows(2).all(|w| w[0] < w[1]) {
+            return Err(IfddError::InvalidState(
+                "a conjunction needs at least two sorted, unique members",
+            ));
+        }
+        match set.last() {
+            Some(&index) if index >= self.base => Err(IfddError::BaseOutOfRange {
+                index,
+                base: self.base,
+            }),
+            _ => Ok(()),
+        }
     }
 
     pub fn encode(&self, active: &[usize]) -> Result<Vec<usize>, IfddError> {
@@ -358,6 +426,73 @@ mod tests {
                 s.discover(&[0, 3], 1.0),
                 Err(IfddError::FeatureOutOfRange { id: 3, features: 3 })
             );
+        }
+    }
+
+    mod pickling {
+        use super::*;
+
+        fn state(
+            conjunctions: Vec<Vec<usize>>,
+            relevance: Vec<(Vec<usize>, f64)>,
+        ) -> FeatureStoreState {
+            FeatureStoreState {
+                base: 3,
+                threshold: 1.0,
+                max_features: None,
+                conjunctions,
+                relevance,
+            }
+        }
+
+        #[test]
+        fn restored_store_keeps_features_and_pending_relevance() {
+            let mut original = store(3, 1.0, None);
+            original.discover(&[0, 1], 0.5).expect("valid discovery");
+            original.discover(&[1, 2], 2.0).expect("valid discovery");
+            let saved = original.to_state();
+
+            let mut restored = FeatureStore::from_state(saved.clone()).expect("valid state");
+
+            assert_eq!(restored.to_state(), saved);
+            assert_eq!(restored.features(), original.features());
+            assert_eq!(encode(&restored, &[0, 1, 2]), encode(&original, &[0, 1, 2]));
+            assert_eq!(
+                restored.discover(&[0, 1], 0.6),
+                original.discover(&[0, 1], 0.6)
+            );
+        }
+
+        #[test]
+        fn rejects_an_unsorted_conjunction() {
+            assert!(matches!(
+                FeatureStore::from_state(state(vec![vec![1, 0]], vec![])),
+                Err(IfddError::InvalidState(_))
+            ));
+        }
+
+        #[test]
+        fn rejects_a_conjunction_member_beyond_the_base() {
+            assert_eq!(
+                FeatureStore::from_state(state(vec![vec![0, 3]], vec![])).err(),
+                Some(IfddError::BaseOutOfRange { index: 3, base: 3 })
+            );
+        }
+
+        #[test]
+        fn rejects_a_duplicate_conjunction() {
+            assert!(matches!(
+                FeatureStore::from_state(state(vec![vec![0, 1], vec![0, 1]], vec![])),
+                Err(IfddError::InvalidState(_))
+            ));
+        }
+
+        #[test]
+        fn rejects_relevance_recorded_for_an_existing_conjunction() {
+            assert!(matches!(
+                FeatureStore::from_state(state(vec![vec![0, 1]], vec![(vec![0, 1], 0.5)])),
+                Err(IfddError::InvalidState(_))
+            ));
         }
     }
 }
