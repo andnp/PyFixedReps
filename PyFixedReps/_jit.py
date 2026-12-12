@@ -1,5 +1,6 @@
 import logging
-from typing import Any, Callable, TypeVar
+from typing import Any, TypeVar
+from collections.abc import Callable
 
 _has_warned = False
 T = TypeVar('T', bound=Callable[..., Any])
