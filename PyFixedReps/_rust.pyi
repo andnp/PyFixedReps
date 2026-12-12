@@ -4,6 +4,7 @@ from typing import Any
 import numpy as np
 
 def rbf_features(x: np.ndarray, centers: np.ndarray, width: float) -> np.ndarray: ...
+def rbf_features_batch(x: np.ndarray, centers: np.ndarray, width: float) -> np.ndarray: ...
 
 class TileCoderCore:
     def __init__(

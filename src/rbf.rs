@@ -1,18 +1,25 @@
 use numpy::ndarray::{Array1, ArrayView1, ArrayView2};
 
-pub fn gaussian(x: ArrayView1<f64>, centers: ArrayView2<f64>, width: f64) -> Array1<f64> {
+pub fn gaussian_into(x: ArrayView1<f64>, centers: ArrayView2<f64>, width: f64, out: &mut [f64]) {
     let denom = width * width;
 
-    centers
-        .rows()
-        .into_iter()
-        .map(|c| {
-            let sq: f64 = x.iter().zip(c.iter()).map(|(a, b)| (a - b) * (a - b)).sum();
-            (-sq / denom).exp()
-        })
-        .collect()
+    for (o, c) in out.iter_mut().zip(centers.rows()) {
+        let sq: f64 = x.iter().zip(c.iter()).map(|(a, b)| (a - b) * (a - b)).sum();
+        *o = (-sq / denom).exp();
+    }
 }
 
+pub fn gaussian(x: ArrayView1<f64>, centers: ArrayView2<f64>, width: f64) -> Array1<f64> {
+    let mut out = Array1::zeros(centers.nrows());
+    gaussian_into(
+        x,
+        centers,
+        width,
+        out.as_slice_mut()
+            .expect("freshly allocated array is contiguous"),
+    );
+    out
+}
 #[cfg(test)]
 mod tests {
     use numpy::ndarray::array;
