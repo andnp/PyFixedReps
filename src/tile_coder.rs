@@ -1,8 +1,19 @@
-use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
+use numpy::ndarray::Array2;
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use rayon::prelude::*;
 
-use crate::plan::{self, Axis, GroupSpec, Plan};
+use crate::plan::{self, Axis, EncodeError, GroupSpec, Plan};
+
+const PARALLEL_MIN_ROWS: usize = 1024;
+
+fn encode_row(
+    plan: &Plan,
+    (row, (out, input)): (usize, (&mut [i64], &[f64])),
+) -> Result<(), (usize, EncodeError)> {
+    plan.encode_into(input, out).map_err(|e| (row, e))
+}
 
 #[derive(FromPyObject)]
 #[pyo3(from_item_all)]
@@ -98,6 +109,51 @@ impl TileCoderCore {
         let mut out = vec![0i64; self.plan.active()];
         self.plan
             .encode_into(input, &mut out)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(out.into_pyarray(py))
+    }
+
+    fn encode_batch<'py>(
+        &self,
+        py: Python<'py>,
+        x: PyReadonlyArray2<'py, f64>,
+    ) -> PyResult<Bound<'py, PyArray2<i64>>> {
+        let view = x.as_array();
+        let (n, cols) = view.dim();
+        let dims = self.plan.dims();
+        if cols != dims {
+            return Err(PyValueError::new_err(format!(
+                "expected {dims} columns, got {cols}"
+            )));
+        }
+        let standard = view.as_standard_layout();
+        let flat = standard
+            .as_slice()
+            .expect("as_standard_layout yields contiguous data");
+
+        let active = self.plan.active();
+        let mut out = vec![0i64; n * active];
+        let plan = &self.plan;
+        let first_error = py.detach(|| {
+            if n >= PARALLEL_MIN_ROWS {
+                out.par_chunks_mut(active)
+                    .zip(flat.par_chunks(dims))
+                    .enumerate()
+                    .map(|item| encode_row(plan, item))
+                    .find_first(Result::is_err)
+            } else {
+                out.chunks_mut(active)
+                    .zip(flat.chunks(dims))
+                    .enumerate()
+                    .map(|item| encode_row(plan, item))
+                    .find(Result::is_err)
+            }
+        });
+        if let Some(Err((row, e))) = first_error {
+            return Err(PyValueError::new_err(format!("row {row}: {e}")));
+        }
+
+        let out = Array2::from_shape_vec((n, active), out)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok(out.into_pyarray(py))
     }

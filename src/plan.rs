@@ -258,6 +258,10 @@ impl Plan {
         self.features
     }
 
+    pub fn dims(&self) -> usize {
+        self.lo.len()
+    }
+
     pub fn active(&self) -> usize {
         self.active
     }
