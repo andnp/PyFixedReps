@@ -185,6 +185,48 @@ class TestInputRanges:
         assert list(tc.encode([0.6, 5.0])) == [3]
 
 
+class TestDiscrete:
+    def test_discrete_dim_crosses_a_continuous_dim(self):
+        """A discrete dim with cardinality 3 multiplies the continuous cells by 3, its value as the higher digit."""
+        tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=2)], discrete={1: 3})
+
+        assert tc.features() == 6
+        assert list(tc.encode([0.2, 0])) == [0]
+        assert list(tc.encode([0.2, 1])) == [2]
+        assert list(tc.encode([0.7, 2])) == [5]
+
+    def test_discrete_dim_ignores_tiles_range_and_offsets(self):
+        """A discrete dim's tiles entry and input range are unused, and offsets only shift the continuous dims."""
+        tc = TileCoder(
+            2,
+            [Tiling(dims=[0, 1], tiles=[2, 99], tilings=2)],
+            input_ranges=[None, (5, 10)],
+            discrete={1: 3},
+        )
+
+        assert tc.features() == 2 * 2 * 3
+        # dim 0 offset for tiling 1 is 0.25, so 0.3 lands in cell 1 there
+        assert list(tc.encode([0.3, 2])) == [4, 11]
+
+    @pytest.mark.parametrize('action', [-1.0, 3.0, 1.5])
+    def test_discrete_value_outside_its_cardinality_is_rejected(self, action: float):
+        """Discrete values must be integers in [0, cardinality) and anything else raises ValueError."""
+        tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=2)], discrete={1: 3})
+
+        with pytest.raises(ValueError, match='discrete input dim 1'):
+            tc.encode([0.2, action])
+
+    def test_discrete_key_outside_the_input_dims_is_rejected(self):
+        """A discrete mapping can only name dims that exist."""
+        with pytest.raises(ValueError, match='outside the 2 input dims'):
+            TileCoder(2, [Tiling(dims=[0], tiles=2)], discrete={2: 3})
+
+    def test_discrete_cardinality_must_be_positive(self):
+        """A discrete dim needs at least one value."""
+        with pytest.raises(ValueError, match='at least 1'):
+            TileCoder(2, [Tiling(dims=[0, 1], tiles=2)], discrete={1: 0})
+
+
 class TestValidation:
     def test_empty_tiling_list_is_rejected(self):
         """A coder with no tilings has nothing to encode and is refused up front."""
