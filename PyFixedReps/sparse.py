@@ -5,6 +5,8 @@ from PyFixedReps._rust import SparseTraces
 from PyFixedReps._rust import sparse_add as _sparse_add
 from PyFixedReps._rust import sparse_add_batch as _sparse_add_batch
 from PyFixedReps._rust import sparse_dot as _sparse_dot
+from PyFixedReps._rust import sparse_dot_actions as _sparse_dot_actions
+from PyFixedReps._rust import sparse_dot_actions_batch as _sparse_dot_actions_batch
 from PyFixedReps._rust import sparse_dot_batch as _sparse_dot_batch
 
 __all__ = ['SparseTraces', 'sparse_add', 'sparse_dot']
@@ -38,14 +40,16 @@ def sparse_dot(
     *,
     action: int | None = None,
 ):
-    column = _weights(w, action)
     indices = np.asarray(idx, dtype=np.int64)
+    if indices.ndim not in (1, 2):
+        raise ValueError(f'idx must be 1-D or 2-D, got {indices.ndim}-D')
     weights = _values(indices, values)
-    if indices.ndim == 1:
-        return _sparse_dot(column, indices, weights)
-    if indices.ndim == 2:
-        return _sparse_dot_batch(column, indices, weights)
-    raise ValueError(f'idx must be 1-D or 2-D, got {indices.ndim}-D')
+    if w.ndim == 2 and action is None:
+        all_actions = _sparse_dot_actions if indices.ndim == 1 else _sparse_dot_actions_batch
+        return all_actions(w, indices, weights)
+    column = _weights(w, action)
+    dot = _sparse_dot if indices.ndim == 1 else _sparse_dot_batch
+    return dot(column, indices, weights)
 
 
 def sparse_add(

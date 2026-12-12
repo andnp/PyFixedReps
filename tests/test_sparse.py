@@ -120,6 +120,90 @@ class TestActionColumn:
         assert sparse_dot(w, idx, action=2) == sparse_dot(np.ascontiguousarray(column), idx)
 
 
+class TestAllActions:
+    @pytest.mark.parametrize('seed', [0, 1])
+    def test_1d_idx_returns_each_action_value(self, seed: int):
+        """With 2-D weights and no action, a 1-D idx gives one value per action, the sum of each weight row."""
+        rng = np.random.default_rng(seed)
+        w = rng.normal(size=(32, 3))
+        idx = rng.integers(0, 32, size=5)
+
+        result = np.asarray(sparse_dot(w, idx))
+
+        assert result.shape == (3,)
+        assert np.allclose(result, w[idx].sum(axis=0))
+
+    def test_each_entry_equals_the_single_action_call(self):
+        """Every entry of the all-action result matches the action= call for that column."""
+        rng = np.random.default_rng(2)
+        w = rng.normal(size=(16, 4))
+        idx = rng.integers(0, 16, size=6)
+
+        result = np.asarray(sparse_dot(w, idx))
+
+        for action in range(4):
+            assert np.isclose(result[action], sparse_dot(w, idx, action=action))
+
+    @pytest.mark.parametrize('seed', [0, 1])
+    def test_batch_returns_one_row_of_action_values_per_state(self, seed: int):
+        """A 2-D idx gives an (N, actions) result whose rows are the per-state sums of weight rows."""
+        rng = np.random.default_rng(seed)
+        w = rng.normal(size=(32, 3))
+        idx = rng.integers(0, 32, size=(4, 5))
+
+        result = np.asarray(sparse_dot(w, idx))
+
+        assert result.shape == (4, 3)
+        assert np.allclose(result, w[idx].sum(axis=1))
+
+    @pytest.mark.parametrize('seed', [0, 1])
+    def test_values_weight_each_selected_row(self, seed: int):
+        """With values, each selected weight row is scaled by its own value before summing."""
+        rng = np.random.default_rng(seed)
+        w = rng.normal(size=(32, 3))
+        idx = rng.integers(0, 32, size=5)
+        values = rng.normal(size=5)
+
+        assert np.allclose(sparse_dot(w, idx, values), (w[idx] * values[:, None]).sum(axis=0))
+
+    def test_batch_values_weight_each_selected_row(self):
+        """The batch form applies each row's values to that row's weight rows."""
+        rng = np.random.default_rng(3)
+        w = rng.normal(size=(32, 2))
+        idx = rng.integers(0, 32, size=(4, 5))
+        values = rng.normal(size=(4, 5))
+
+        expected = (w[idx] * values[:, :, None]).sum(axis=1)
+
+        assert np.allclose(sparse_dot(w, idx, values), expected)
+
+    def test_duplicate_indices_count_twice(self):
+        """A repeated index adds its weight row once per occurrence."""
+        w = np.array([[1.0, 10.0], [2.0, 20.0], [3.0, 30.0]])
+
+        assert np.array_equal(sparse_dot(w, [1, 1]), [4.0, 40.0])
+
+    def test_empty_index_gives_zeros_for_every_action(self):
+        """No active features contribute nothing to any action."""
+        w = np.ones((3, 2))
+
+        assert np.array_equal(sparse_dot(w, np.array([], dtype=np.int64)), [0.0, 0.0])
+
+    def test_non_contiguous_weights_match_a_contiguous_copy(self):
+        """A strided view of the weights gives the same result as a contiguous copy."""
+        rng = np.random.default_rng(4)
+        wide = rng.normal(size=(16, 6))
+        w = wide[:, ::2]
+        idx = rng.integers(0, 16, size=(3, 4))
+
+        assert np.allclose(sparse_dot(w, idx), sparse_dot(np.ascontiguousarray(w), idx))
+
+    def test_out_of_range_index_raises_value_error(self):
+        """An index outside the feature rows fails the all-action call."""
+        with pytest.raises(ValueError):
+            sparse_dot(np.zeros((6, 2)), [1, 6])
+
+
 class TestInvalidInput:
     def test_out_of_range_index_raises_value_error(self):
         """An index equal to the length is outside the weight vector."""
@@ -136,11 +220,6 @@ class TestInvalidInput:
         with pytest.raises(ValueError):
             sparse_dot(np.zeros(6), [[0, 1], [2, 9]])
 
-    def test_2d_weights_without_action_raise_value_error(self):
-        """Two-dimensional weights need an action to pick a column."""
-        with pytest.raises(ValueError):
-            sparse_dot(np.zeros((6, 2)), [0, 1])
-
     def test_action_with_1d_weights_raises_value_error(self):
         """An action only makes sense for two-dimensional weights."""
         with pytest.raises(ValueError):
@@ -153,6 +232,11 @@ class TestInvalidInput:
 
 
 class TestSparseAdd:
+    def test_2d_weights_without_action_raise_value_error(self):
+        """Updates need to know which action column to change, so sparse_add still requires action."""
+        with pytest.raises(ValueError):
+            sparse_add(np.zeros((6, 2)), [0, 1], 1.0)
+
     def test_duplicate_indices_accumulate(self):
         """REGRESSION: repeated indices add the delta once per occurrence, so w[1] becomes 1.0."""
         w = np.zeros(3)

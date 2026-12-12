@@ -58,6 +58,13 @@ states = np.array([[-1.1, 0.03], [-0.5, 0.0]])
 print(tc.encode(states).shape, tc.encode_dense(states).shape)  # (2, 12) (2, 128)
 ```
 
+With `(features, actions)` weights and no `action`, `sparse_dot` returns one value per action, so a control agent can compare them directly:
+
+```python
+q = sparse_dot(np.zeros((tc.features(), 3)), idx)
+print(q.shape)  # (3,)
+```
+
 ## Tile coder
 
 `TileCoder(dims, tilings, *, input_ranges, discrete, seed)` takes a list of `Tiling` groups. Each group crosses some input dims with a number of tiles per dim, and contributes `tilings` active tiles per state.
