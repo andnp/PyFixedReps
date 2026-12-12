@@ -325,3 +325,330 @@ impl fmt::Display for EncodeError {
 }
 
 impl std::error::Error for EncodeError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn axis(input: usize, tiles: u32, bound: Bound) -> Axis {
+        Axis::Continuous {
+            input,
+            tiles,
+            bound,
+        }
+    }
+
+    fn group(axes: Vec<Axis>, tilings: u32, offsets: Vec<f64>) -> GroupSpec {
+        GroupSpec {
+            axes,
+            tilings,
+            offsets,
+        }
+    }
+
+    fn unit_plan(dims: usize, groups: Vec<GroupSpec>) -> Plan {
+        Plan::new(vec![0.0; dims], vec![1.0; dims], groups).unwrap()
+    }
+
+    fn encode(plan: &Plan, x: &[f64]) -> Vec<i64> {
+        let mut out = vec![0; plan.active()];
+        plan.encode_into(x, &mut out).unwrap();
+        out
+    }
+
+    fn plan_error(lo: Vec<f64>, hi: Vec<f64>, groups: Vec<GroupSpec>) -> PlanError {
+        match Plan::new(lo, hi, groups) {
+            Ok(_) => panic!("expected a PlanError"),
+            Err(e) => e,
+        }
+    }
+
+    fn valid_groups() -> Vec<GroupSpec> {
+        vec![group(vec![axis(0, 2, Bound::Clip)], 1, vec![0.0])]
+    }
+
+    mod encoding {
+        use super::*;
+
+        #[test]
+        fn one_dim_clip_bounds_the_edges() {
+            let plan = unit_plan(1, vec![group(vec![axis(0, 2, Bound::Clip)], 1, vec![0.0])]);
+
+            assert_eq!(encode(&plan, &[0.0]), [0]);
+            assert_eq!(encode(&plan, &[0.49]), [0]);
+            assert_eq!(encode(&plan, &[0.5]), [1]);
+            assert_eq!(encode(&plan, &[1.0]), [1]);
+            assert_eq!(encode(&plan, &[-5.0]), [0]);
+            assert_eq!(encode(&plan, &[99.0]), [1]);
+        }
+
+        #[test]
+        fn offset_past_last_tile_wraps_or_clips() {
+            let plan_for =
+                |bound| unit_plan(1, vec![group(vec![axis(0, 4, bound)], 1, vec![0.25])]);
+
+            // u = 0.9 with offset 0.25 lands in cell (0.9 + 0.25) * 4 = 4.6 -> 4
+            assert_eq!(encode(&plan_for(Bound::Wrap), &[0.9]), [0]);
+            assert_eq!(encode(&plan_for(Bound::Clip), &[0.9]), [3]);
+        }
+
+        #[test]
+        fn single_tile_is_always_zero() {
+            for bound in [Bound::Clip, Bound::Wrap] {
+                let plan = unit_plan(1, vec![group(vec![axis(0, 1, bound)], 1, vec![0.0])]);
+
+                for x in [-3.0, 0.0, 0.7, 42.0] {
+                    assert_eq!(encode(&plan, &[x]), [0]);
+                }
+            }
+        }
+
+        #[test]
+        fn two_dims_use_mixed_radix_with_first_axis_least_significant() {
+            let plan = unit_plan(
+                2,
+                vec![group(
+                    vec![axis(0, 3, Bound::Clip), axis(1, 2, Bound::Clip)],
+                    1,
+                    vec![0.0, 0.0],
+                )],
+            );
+
+            assert_eq!(encode(&plan, &[0.9, 0.6]), [5]);
+            assert_eq!(encode(&plan, &[0.0, 0.9]), [3]);
+        }
+
+        #[test]
+        fn second_tiling_is_offset_by_cells() {
+            let plan = unit_plan(
+                1,
+                vec![group(vec![axis(0, 2, Bound::Clip)], 2, vec![0.0, 0.5])],
+            );
+
+            // tiling 0 -> cell 0; tiling 1 -> cell 1 at offset 2 (cells)
+            assert_eq!(encode(&plan, &[0.3]), [0, 3]);
+        }
+
+        #[test]
+        fn second_group_starts_after_first_group_size() {
+            let plan = unit_plan(
+                1,
+                vec![
+                    group(vec![axis(0, 2, Bound::Clip)], 1, vec![0.0]),
+                    group(vec![axis(0, 3, Bound::Clip)], 2, vec![0.0, 0.0]),
+                ],
+            );
+
+            assert_eq!(plan.features(), 8);
+            assert_eq!(plan.active(), 3);
+            // group 0: base 0, cell 1 -> 1; group 1: base 2, cell 2 -> 4 and 2 + 3 + 2 = 7
+            assert_eq!(encode(&plan, &[0.9]), [1, 4, 7]);
+        }
+
+        #[test]
+        fn inputs_are_scaled_by_their_own_range() {
+            let plan = Plan::new(
+                vec![-1.0, 10.0],
+                vec![1.0, 20.0],
+                vec![group(
+                    vec![axis(0, 2, Bound::Clip), axis(1, 2, Bound::Clip)],
+                    1,
+                    vec![0.0, 0.0],
+                )],
+            )
+            .unwrap();
+
+            assert_eq!(encode(&plan, &[-0.1, 14.9]), [0]);
+            assert_eq!(encode(&plan, &[0.0, 15.5]), [3]);
+        }
+
+        #[test]
+        fn non_finite_input_reports_its_dim() {
+            let plan = unit_plan(2, valid_groups());
+            let mut out = [0];
+
+            assert!(matches!(
+                plan.encode_into(&[0.1, f64::NAN], &mut out),
+                Err(EncodeError::NonFinite { dim: 1, .. })
+            ));
+            assert!(matches!(
+                plan.encode_into(&[f64::INFINITY, 0.0], &mut out),
+                Err(EncodeError::NonFinite { dim: 0, .. })
+            ));
+        }
+
+        #[test]
+        fn wrong_input_length_is_rejected() {
+            let plan = unit_plan(2, valid_groups());
+
+            assert_eq!(
+                plan.encode_into(&[0.1], &mut [0]),
+                Err(EncodeError::DimMismatch {
+                    expected: 2,
+                    got: 1
+                })
+            );
+        }
+    }
+
+    mod validation {
+        use super::*;
+
+        #[test]
+        fn rejects_bounds_of_different_lengths() {
+            let e = plan_error(vec![0.0, 0.0], vec![1.0], valid_groups());
+
+            assert_eq!(e, PlanError::BoundsLengthMismatch { lo: 2, hi: 1 });
+        }
+
+        #[test]
+        fn rejects_empty_bounds() {
+            let e = plan_error(vec![], vec![], valid_groups());
+
+            assert_eq!(e, PlanError::NoDims);
+        }
+
+        #[test]
+        fn rejects_non_finite_bound() {
+            let e = plan_error(vec![f64::NAN], vec![1.0], valid_groups());
+
+            assert_eq!(e, PlanError::NonFiniteBound { dim: 0 });
+        }
+
+        #[test]
+        fn rejects_lo_not_below_hi() {
+            let e = plan_error(vec![1.0], vec![1.0], valid_groups());
+
+            assert_eq!(e, PlanError::EmptyRange { dim: 0 });
+        }
+
+        #[test]
+        fn rejects_empty_group_list() {
+            let e = plan_error(vec![0.0], vec![1.0], vec![]);
+
+            assert_eq!(e, PlanError::NoGroups);
+        }
+
+        #[test]
+        fn rejects_group_without_axes() {
+            let e = plan_error(vec![0.0], vec![1.0], vec![group(vec![], 1, vec![])]);
+
+            assert_eq!(e, PlanError::NoAxes { group: 0 });
+        }
+
+        #[test]
+        fn rejects_input_beyond_dims() {
+            let e = plan_error(
+                vec![0.0],
+                vec![1.0],
+                vec![group(vec![axis(1, 2, Bound::Clip)], 1, vec![0.0])],
+            );
+
+            assert_eq!(
+                e,
+                PlanError::InputOutOfRange {
+                    group: 0,
+                    input: 1,
+                    dims: 1
+                }
+            );
+        }
+
+        #[test]
+        fn rejects_duplicate_input_in_group() {
+            let e = plan_error(
+                vec![0.0],
+                vec![1.0],
+                vec![group(
+                    vec![axis(0, 2, Bound::Clip), axis(0, 3, Bound::Clip)],
+                    1,
+                    vec![0.0, 0.0],
+                )],
+            );
+
+            assert_eq!(e, PlanError::DuplicateInput { group: 0, input: 0 });
+        }
+
+        #[test]
+        fn rejects_zero_tiles() {
+            let e = plan_error(
+                vec![0.0],
+                vec![1.0],
+                vec![group(vec![axis(0, 0, Bound::Clip)], 1, vec![0.0])],
+            );
+
+            assert_eq!(e, PlanError::ZeroTiles { group: 0 });
+        }
+
+        #[test]
+        fn rejects_zero_tilings() {
+            let e = plan_error(
+                vec![0.0],
+                vec![1.0],
+                vec![group(vec![axis(0, 2, Bound::Clip)], 0, vec![])],
+            );
+
+            assert_eq!(e, PlanError::ZeroTilings { group: 0 });
+        }
+
+        #[test]
+        fn rejects_offsets_of_wrong_length() {
+            let e = plan_error(
+                vec![0.0],
+                vec![1.0],
+                vec![group(vec![axis(0, 2, Bound::Clip)], 2, vec![0.0])],
+            );
+
+            assert_eq!(
+                e,
+                PlanError::OffsetsLength {
+                    group: 0,
+                    expected: 2,
+                    got: 1
+                }
+            );
+        }
+
+        #[test]
+        fn rejects_non_finite_offset() {
+            let e = plan_error(
+                vec![0.0],
+                vec![1.0],
+                vec![group(vec![axis(0, 2, Bound::Clip)], 1, vec![f64::INFINITY])],
+            );
+
+            assert_eq!(e, PlanError::NonFiniteOffset { group: 0 });
+        }
+
+        #[test]
+        fn rejects_cross_product_overflow() {
+            let dims = 64;
+            let axes = (0..dims).map(|d| axis(d, 1 << 31, Bound::Clip)).collect();
+            let e = plan_error(
+                vec![0.0; dims],
+                vec![1.0; dims],
+                vec![group(axes, 1, vec![0.0; dims])],
+            );
+
+            assert_eq!(e, PlanError::Overflow { group: 0 });
+        }
+
+        #[test]
+        fn rejects_feature_count_above_i64_max() {
+            let max = u32::MAX;
+            let axes = vec![axis(0, max, Bound::Clip), axis(1, max, Bound::Clip)];
+            let e = plan_error(
+                vec![0.0; 2],
+                vec![1.0; 2],
+                vec![group(axes, 1, vec![0.0; 2])],
+            );
+
+            assert_eq!(
+                e,
+                PlanError::TooManyFeatures {
+                    features: u64::from(max).pow(2)
+                }
+            );
+        }
+    }
+}
