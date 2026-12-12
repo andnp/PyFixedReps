@@ -7,6 +7,7 @@ from PyFixedReps import (
     IFDD,
     AdaptiveTileCoder,
     Fourier,
+    Kanerva,
     Polynomial,
     RandomFourier,
     SparseTraces,
@@ -96,6 +97,24 @@ def test_benchmark_rbf_encode_sparse(benchmark):
 
     benchmark.group = 'rbf-sparse-k8-k256-d4'
     benchmark(rbf.encode_sparse, x)
+
+
+@pytest.mark.parametrize('prototypes', [1024, 8192])
+def test_benchmark_kanerva_encode(benchmark, prototypes: int):
+    kanerva = Kanerva(8, prototypes, k_nearest=16, seed=0)
+    x = np.full(8, 0.37)
+
+    benchmark.group = f'kanerva-encode-p{prototypes}-k16-d8'
+    benchmark(kanerva.encode, x)
+
+
+@pytest.mark.parametrize('prototypes', [1024, 8192])
+def test_benchmark_kanerva_encode_batch(benchmark, prototypes: int):
+    kanerva = Kanerva(8, prototypes, k_nearest=16, seed=0)
+    states = np.random.default_rng(1).random((10_000, 8))
+
+    benchmark.group = f'kanerva-encode-batch-n10000-p{prototypes}-k16-d8'
+    benchmark(kanerva.encode, states)
 
 
 def test_benchmark_fourier_encode(benchmark):
