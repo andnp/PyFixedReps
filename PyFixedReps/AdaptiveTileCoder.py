@@ -29,7 +29,7 @@ class AdaptiveTileCoder(BaseRepresentation):
 
         self._core = AdaptiveTileCoderCore(lo.tolist(), hi.tolist(), tiles, patience, criterion, max_tiles)
 
-    def tiles(self):
+    def features(self):
         return self._core.tiles()
 
     def encode(self, s: npt.ArrayLike):

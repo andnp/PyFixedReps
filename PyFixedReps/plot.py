@@ -1,5 +1,3 @@
-from typing import Protocol
-
 import matplotlib.pyplot as plt
 import numpy as np
 import numpy.typing as npt
@@ -9,15 +7,10 @@ from matplotlib.colors import Normalize
 from matplotlib.patches import Rectangle
 
 from PyFixedReps.AdaptiveTileCoder import AdaptiveTileCoder
+from PyFixedReps.BaseRepresentation import BaseRepresentation
 from PyFixedReps.TileCoder import TileCoder
 
 Extent = tuple[tuple[float, float], tuple[float, float]]
-
-
-class _Featurized(Protocol):
-    def encode(self, s: npt.ArrayLike) -> npt.ArrayLike: ...
-
-    def features(self) -> int: ...
 
 
 def plot_tilings(
@@ -89,7 +82,7 @@ def plot_partition(
 
 
 def plot_features(
-    rep: _Featurized,
+    rep: BaseRepresentation,
     *,
     feature: int,
     dims: tuple[int, int] = (0, 1),
@@ -129,7 +122,7 @@ def _grid(dims: tuple[int, int], extent: Extent, at: npt.ArrayLike | None, resol
     return states
 
 
-def _activation(rep: _Featurized, out: npt.ArrayLike, feature: int):
+def _activation(rep: BaseRepresentation, out: npt.ArrayLike, feature: int):
     arr = np.asarray(out)
     if arr.ndim == 2 and np.issubdtype(arr.dtype, np.floating):
         return arr[:, feature]

@@ -65,6 +65,16 @@ q = sparse_dot(np.zeros((tc.features(), 3)), idx)
 print(q.shape)  # (3,)
 ```
 
+## Representations
+
+Every representation subclasses `BaseRepresentation` and implements `features()` and `encode(s)`. `encode` returns the representation's natural form:
+
+- `TileCoder`, `Kanerva` and `IFDD` give the indices of their active binary features (`int64`).
+- `AdaptiveTileCoder` gives the index of the one active tile.
+- `RBF`, `Fourier`, `Polynomial`, `RandomFourier` and `ProtoValueFunctions` give a dense `float64` vector.
+
+A suffix names the other form: `encode_dense` on `TileCoder` and `Kanerva`, and `encode_sparse` (indices and values) on `RBF` with `k_nearest`. A `(N, dims)` batch gives one row per state, except for `IFDD`, whose rows differ in length and come back as a list.
+
 ## Tile coder
 
 `TileCoder(dims, tilings, *, input_ranges, discrete, seed)` takes a list of `Tiling` groups. Each group crosses some input dims with a number of tiles per dim, and contributes `tilings` active tiles per state.
@@ -209,7 +219,7 @@ for _ in range(5):
     for x in xs:
         atc.update(np.array([x]), 1.0 if x > 0.5 else 0.0, alpha=0.2)
 
-print(atc.tiles())  # 5
+print(atc.features())  # 5
 print(round(atc.value(np.array([0.9])), 3))  # 1.0
 ```
 
@@ -319,6 +329,7 @@ fig.savefig('representations.png')
 | `TileCoderConfig.bound` | `Tiling(bound=...)` |
 | `TileCoderConfig.input_ranges` | `TileCoder(..., input_ranges=...)` |
 | `TileCoderConfig.scale_output` | removed. Divide the step size by `tc.active()` |
+| `BaseRepresentation` with only `encode` | `BaseRepresentation` is an abstract base class; subclasses implement `features()` and `encode()` |
 | `TileCoder(config, rng)` with a `RandomState` | `TileCoder(..., seed=...)` |
 | `encode(s)` returns a dense vector | `encode(s)` returns active indices (`int64`). Use `encode_dense(s)` for the dense vector |
 | `get_indices(s)` | `encode(s)` |
