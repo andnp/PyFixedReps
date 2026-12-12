@@ -1,3 +1,5 @@
+#![allow(non_snake_case)]
+
 use std::str::FromStr;
 
 use numpy::ndarray::{Array1, ArrayView1, ArrayView2, Zip};
@@ -41,6 +43,7 @@ fn apply_bounds(pos: ArrayView1<f64>, bounds: ArrayView2<f64>) -> Array1<f64> {
 }
 
 #[pyfunction]
+#[allow(clippy::too_many_arguments)]
 fn get_tc_indices<'py>(
     py: Python<'py>,
     dims: u32,
