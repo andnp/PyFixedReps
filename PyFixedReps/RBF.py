@@ -1,25 +1,18 @@
 import numpy as np
 import numpy.typing as npt
 
-from PyFixedReps._jit import try2jit
+from PyFixedReps._rust import rbf_features
 from PyFixedReps.BaseRepresentation import BaseRepresentation
 
 
-@try2jit
-def gaussian_dist(x: np.ndarray, centers: np.ndarray, width: float):
-    diff = x - centers
-    squared = np.sum(np.square(diff), axis=1)
-    features = np.exp(-1 * squared / np.square(width))
-    return features
-
 class RBF(BaseRepresentation):
     def __init__(self, params):
-        self.centers = np.array(params['centers'])
-        self.width = params['width']
+        self.centers = np.asarray(params['centers'], dtype=np.float64)
+        self.width = float(params['width'])
 
     def features(self):
         return len(self.centers)
 
     def encode(self, s: npt.ArrayLike, a: int | None = None):
-        s = np.array(s)
-        return gaussian_dist(s, self.centers, self.width)
+        s = np.asarray(s, dtype=np.float64)
+        return rbf_features(s, self.centers, self.width)
