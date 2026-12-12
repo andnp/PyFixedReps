@@ -1,99 +1,131 @@
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Literal
 
 import numpy as np
 import numpy.typing as npt
 
-from PyFixedReps._rust import get_tc_indices
+from PyFixedReps._rust import TileCoderCore
 from PyFixedReps.BaseRepresentation import BaseRepresentation
 
-Range = tuple[float, float]
-RandomState = np.random.RandomState
+Bound = Literal['clip', 'wrap']
+Offset = Literal['asymmetric', 'cascade', 'even', 'random']
 
-@dataclass
-class TileCoderConfig:
+
+@dataclass(frozen=True)
+class Tiling:
+    dims: Sequence[int]
     tiles: int | Sequence[int]
-    tilings: int
-    dims: int
+    tilings: int = 1
+    offset: Offset = 'asymmetric'
+    bound: Bound | Sequence[Bound] = 'clip'
 
-    offset: str = 'cascade'
-    scale_output: bool = True
-    input_ranges: Sequence[Range | None] | None = None
-    bound: str | Sequence[str] = 'clip'
 
 class TileCoder(BaseRepresentation):
-    def __init__(self, config: TileCoderConfig, rng: RandomState | None = None):
-        self.rng = rng
-        self._c = c = config
+    def __init__(
+        self,
+        dims: int,
+        tilings: Sequence[Tiling],
+        *,
+        input_ranges: Sequence[tuple[float, float] | None] | None = None,
+        seed: int | None = None,
+        scale_output: bool = True,
+    ):
+        if len(tilings) == 0:
+            raise ValueError('TileCoder needs at least one Tiling')
 
-        ranges: Sequence[Range | None] = [None] * c.dims
-        if c.input_ranges is not None:
-            assert len(c.input_ranges) == c.dims
-            ranges = c.input_ranges
+        rng = np.random.default_rng(seed)
+        lo, hi = _ranges(dims, input_ranges)
+        groups = [_group(tiling, rng) for tiling in tilings]
 
-        self._tiles: Any = _normalize_tiles(c.tiles, c.dims)
-        self._input_ranges = _normalize_scalars(ranges)
-        self._bound_strats = _normalize_bounds(c.bound, c.dims)
-        self._tiling_offsets = np.array([ self._build_offset(ntl) for ntl in range(c.tilings) ])
-        self._total_tiles = int(c.tilings * self._tiles.prod())
-
-    # construct tiling offsets
-    # defaults to evenly spaced tilings
-    def _build_offset(self, n: int):
-        if self._c.offset == 'random':
-            assert self.rng is not None
-            return self.rng.uniform(0, 1, size=self._c.dims)
-
-        if self._c.offset == 'cascade':
-            tile_length = 1.0 / self._tiles
-            return np.ones(self._c.dims) * n * (tile_length / self._c.tilings)
-
-        if self._c.offset == 'even':
-            tile_length = 1.0 / self._tiles
-            i = n - (self._c.tilings / 2)
-            return np.ones(self._c.dims) * i * (tile_length / self._c.tilings)
-
-        raise ValueError('Unknown offset type')
-
-    def get_indices(self, pos: npt.ArrayLike):
-        pos_ = np.asarray(pos, dtype=np.float64)
-        return get_tc_indices(self._c.dims, self._tiles, self._c.tilings, self._input_ranges, self._tiling_offsets, self._bound_strats, pos_)
+        self._core = TileCoderCore(lo, hi, groups)
+        self._scale_output = scale_output
 
     def features(self):
-        return self._total_tiles
+        return self._core.features()
+
+    def active(self):
+        return self._core.active()
+
+    def value(self):
+        if self._scale_output:
+            return 1.0 / self.active()
+
+        return 1.0
 
     def encode(self, s: npt.ArrayLike):
-        indices = self.get_indices(s)
-        vec = np.zeros(self.features())
+        arr = np.asarray(s, dtype=np.float64)
+        if arr.ndim != 1:
+            raise ValueError(f'expected a 1-D state, got shape {arr.shape}')
 
-        v = 1.
-        if self._c.scale_output:
-            v = 1. / self._c.tilings
+        return self._core.encode(arr)
 
-        vec[indices] = v
-        return vec
+    def encode_dense(self, s: npt.ArrayLike):
+        dense = np.zeros(self.features())
+        dense[self.encode(s)] = self.value()
+
+        return dense
 
 
-def _normalize_tiles(tiles: int | Iterable[int], dims: int) -> np.ndarray:
-    if isinstance(tiles, int):
-        tiles = [tiles for _ in range(dims)]
+def _ranges(dims: int, input_ranges: Sequence[tuple[float, float] | None] | None):
+    if input_ranges is None:
+        return [0.0] * dims, [1.0] * dims
 
-    return np.fromiter(tiles, dtype=np.uint32, count=dims)
+    if len(input_ranges) != dims:
+        raise ValueError(f'input_ranges has {len(input_ranges)} entries for {dims} dims')
 
-def _normalize_bounds(bound_strat: str | Sequence[str], dims: int) -> list[str]:
-    if isinstance(bound_strat, str):
-        return [bound_strat] * dims
+    ranges = [(0.0, 1.0) if r is None else r for r in input_ranges]
+    return [lo for lo, _ in ranges], [hi for _, hi in ranges]
 
-    return list(bound_strat)
 
-def _normalize_scalars(sc: Sequence[tuple[float, float] | None]):
-    out: list[tuple[float, float]] = []
-    for r in sc:
-        if r is None:
-            out.append((0., 1.))
+def _group(tiling: Tiling, rng: np.random.Generator):
+    dims = list(tiling.dims)
+    n = len(dims)
+    if n == 0:
+        raise ValueError('Tiling.dims must not be empty')
 
-        else:
-            out.append(r)
+    tiles = [tiling.tiles] * n if isinstance(tiling.tiles, int) else list(tiling.tiles)
+    if len(tiles) != n:
+        raise ValueError(f'Tiling.tiles has {len(tiles)} entries for {n} dims')
+    if any(t < 1 for t in tiles):
+        raise ValueError('Tiling.tiles must be at least 1')
 
-    return np.array(out, dtype=np.float64)
+    bounds = [tiling.bound] * n if isinstance(tiling.bound, str) else list(tiling.bound)
+    if len(bounds) != n:
+        raise ValueError(f'Tiling.bound has {len(bounds)} entries for {n} dims')
+    for b in bounds:
+        if b not in ('clip', 'wrap'):
+            raise ValueError(f"unknown bound {b!r}; expected 'clip' or 'wrap'")
+
+    widths = 1.0 / np.asarray(tiles, dtype=np.float64)
+    offsets = _offsets(tiling, widths, rng)
+
+    return {
+        'inputs': dims,
+        'tiles': tiles,
+        'wrap': [b == 'wrap' for b in bounds],
+        'discrete': [False] * n,
+        'tilings': tiling.tilings,
+        'offsets': offsets,
+        'hash_size': None,
+    }
+
+
+def _offsets(tiling: Tiling, widths: np.ndarray, rng: np.random.Generator):
+    count = tiling.tilings
+    i = np.arange(count)[:, None]
+    j = np.arange(widths.size)[None, :]
+
+    match tiling.offset:
+        case 'asymmetric':
+            shift = ((i * (2 * j + 1)) % count) / count
+        case 'cascade':
+            shift = i / count
+        case 'even':
+            shift = (i - count / 2) / count
+        case 'random':
+            shift = rng.random((count, widths.size))
+        case _:
+            raise ValueError(f'unknown offset {tiling.offset!r}')
+
+    return (shift * widths).ravel().tolist()
