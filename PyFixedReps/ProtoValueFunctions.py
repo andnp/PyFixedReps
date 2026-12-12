@@ -76,7 +76,6 @@ class ProtoValueFunctions(BaseRepresentation):
     def features(self):
         return int(self._eigenvectors.shape[1])
 
-    @property
     def eigenvalues(self):
         return self._eigenvalues.copy()
 
