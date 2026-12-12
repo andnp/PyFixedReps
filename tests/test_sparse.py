@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from PyFixedReps import sparse_dot
+from PyFixedReps import sparse_add, sparse_dot
 
 
 def dense_features(features: int, idx: np.ndarray) -> np.ndarray:
@@ -124,3 +124,124 @@ class TestInvalidInput:
         """Indices must be one- or two-dimensional."""
         with pytest.raises(ValueError):
             sparse_dot(np.zeros(6), np.zeros((2, 2, 2), dtype=np.int64))
+
+
+class TestSparseAdd:
+    def test_duplicate_indices_accumulate(self):
+        """REGRESSION: repeated indices add the delta once per occurrence, so w[1] becomes 1.0."""
+        w = np.zeros(3)
+
+        sparse_add(w, [1, 1], 0.5)
+
+        assert np.array_equal(w, [0.0, 1.0, 0.0])
+
+    def test_numpy_fancy_assignment_drops_duplicates(self):
+        """Documents why sparse_add exists: numpy w[idx] += d applies the update once, so w[1] is only 0.5."""
+        w = np.zeros(3)
+
+        w[np.array([1, 1])] += 0.5
+
+        assert np.array_equal(w, [0.0, 0.5, 0.0])
+
+    def test_scale_multiplies_the_delta(self):
+        """The effective update per index is delta times scale."""
+        w = np.zeros(3)
+
+        sparse_add(w, [0, 2], 2.0, 0.25)
+
+        assert np.array_equal(w, [0.5, 0.0, 0.5])
+
+
+class TestSparseAddBatch:
+    @pytest.mark.parametrize('seed', [0, 1, 2])
+    def test_per_row_deltas_equal_sequential_single_adds(self, seed: int):
+        """A batch with one delta per row gives the same weights as adding each row in turn."""
+        rng = np.random.default_rng(seed)
+        idx = rng.integers(0, 32, size=(8, 5))
+        deltas = rng.normal(size=8)
+        batched = np.zeros(32)
+        sequential = np.zeros(32)
+
+        sparse_add(batched, idx, deltas, 0.1)
+        for row, delta in zip(idx, deltas):
+            sparse_add(sequential, row, delta, 0.1)
+
+        assert np.allclose(batched, sequential)
+
+    def test_scalar_delta_broadcasts_to_every_row(self):
+        """A scalar delta applies the same update to every row of the batch."""
+        idx = np.array([[0, 1], [1, 2], [2, 0]])
+        batched = np.zeros(3)
+        sequential = np.zeros(3)
+
+        sparse_add(batched, idx, 2.0)
+        for row in idx:
+            sparse_add(sequential, row, 2.0)
+
+        assert np.array_equal(batched, sequential)
+        assert np.array_equal(batched, [4.0, 4.0, 4.0])
+
+
+class TestAddActionColumn:
+    def test_action_column_is_updated(self):
+        """With action, only the chosen column receives the update."""
+        w = np.zeros((4, 3))
+
+        sparse_add(w, [0, 3, 3], 1.0, action=1)
+
+        assert np.array_equal(w[:, 1], [1.0, 0.0, 0.0, 2.0])
+
+    def test_other_columns_are_untouched(self):
+        """Columns other than the chosen action keep their original values."""
+        rng = np.random.default_rng(0)
+        w = rng.normal(size=(4, 3))
+        before = w.copy()
+
+        sparse_add(w, [0, 1, 2], 5.0, action=2)
+
+        assert np.array_equal(w[:, 0], before[:, 0])
+        assert np.array_equal(w[:, 1], before[:, 1])
+
+
+class TestInvalidUpdates:
+    def test_out_of_range_index_raises_and_leaves_weights_unchanged(self):
+        """A bad index anywhere in idx fails before any weight is written."""
+        w = np.arange(4.0)
+        before = w.copy()
+
+        with pytest.raises(ValueError):
+            sparse_add(w, [0, 1, 4], 1.0)
+
+        assert np.array_equal(w, before)
+
+    def test_out_of_range_index_in_batch_leaves_weights_unchanged(self):
+        """A bad index in a later row fails the batch without applying the earlier rows."""
+        w = np.arange(4.0)
+        before = w.copy()
+
+        with pytest.raises(ValueError):
+            sparse_add(w, [[0, 1], [2, -1]], np.array([1.0, 1.0]))
+
+        assert np.array_equal(w, before)
+
+    def test_batch_delta_length_mismatch_raises_and_leaves_weights_unchanged(self):
+        """The delta vector must have one entry per row."""
+        w = np.zeros(4)
+
+        with pytest.raises(ValueError):
+            sparse_add(w, [[0], [1]], np.array([1.0, 1.0, 1.0]))
+
+        assert np.array_equal(w, np.zeros(4))
+
+    def test_array_delta_with_1d_idx_raises_value_error(self):
+        """A 1-D idx takes one scalar delta."""
+        with pytest.raises(ValueError):
+            sparse_add(np.zeros(4), [0, 1], np.array([1.0, 2.0]))
+
+    def test_read_only_weights_raise(self):
+        """Weights that are not writeable cannot be updated."""
+        w = np.zeros(4)
+        w.flags.writeable = False
+
+        with pytest.raises(TypeError):
+            sparse_add(w, [0], 1.0)
