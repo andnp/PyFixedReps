@@ -55,9 +55,6 @@ class Kanerva(BaseRepresentation):
     def active(self):
         return self._k
 
-    def value(self):
-        return 1.0 / self._k
-
     def encode(self, s: npt.ArrayLike):
         arr = np.asarray(s, dtype=np.float64)
         if not np.all(np.isfinite(arr)):
@@ -75,5 +72,5 @@ class Kanerva(BaseRepresentation):
     def encode_dense(self, s: npt.ArrayLike):
         indices = self.encode(s)
         dense = np.zeros((*indices.shape[:-1], self.features()))
-        np.put_along_axis(dense, indices, self.value(), axis=-1)
+        np.put_along_axis(dense, indices, 1.0, axis=-1)
         return dense
