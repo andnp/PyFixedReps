@@ -111,21 +111,20 @@ class TestSampledPrototypes:
 
 
 class TestInterface:
-    def test_features_active_and_value(self):
-        """features is the prototype count, active is k, and value is 1/k so each row sums to one."""
+    def test_features_and_active(self):
+        """features is the prototype count and active is k."""
         rep = Kanerva(2, SPREAD, k_nearest=2)
 
         assert rep.features() == 3
         assert rep.active() == 2
-        assert rep.value() == pytest.approx(0.5)
 
-    def test_encode_dense_puts_value_at_the_active_indices(self):
-        """A single state gives a (P,) vector with value at the active indices and zero elsewhere."""
+    def test_encode_dense_puts_one_at_the_active_indices(self):
+        """A single state gives a (P,) vector with 1.0 at the active indices and zero elsewhere."""
         rep = Kanerva(2, SPREAD, k_nearest=2)
 
         dense = rep.encode_dense(ORIGIN)
 
-        assert np.allclose(dense, [0.0, 0.5, 0.5])
+        assert np.array_equal(dense, [0.0, 1.0, 1.0])
 
     def test_encode_dense_matches_encode_for_a_batch(self):
         """A batch gives an (N, P) matrix whose rows match single-state dense encodings."""

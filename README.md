@@ -183,7 +183,7 @@ from PyFixedReps import Kanerva
 
 kan = Kanerva(2, prototypes=500, k_nearest=8, seed=0)
 idx = kan.encode(np.array([0.3, 0.8]))  # int64 indices, shape (8,)
-dense = kan.encode_dense(np.array([0.3, 0.8]))  # value 1 / 8 on the active prototypes
+dense = kan.encode_dense(np.array([0.3, 0.8]))  # 1.0 on the active prototypes
 ```
 
 Use Kanerva coding when you want a fixed number of active features regardless of dimension.
