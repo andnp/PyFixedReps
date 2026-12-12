@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from PyFixedReps import (
+    AdaptiveTileCoder,
     Fourier,
     Polynomial,
     RandomFourier,
@@ -255,3 +256,36 @@ def test_benchmark_dense_traces_cycle(benchmark):
 
     benchmark.group = 'traces-cycle-live500-f2^20'
     benchmark(cycle)
+
+
+def grown_adaptive_coder(tiles: int) -> AdaptiveTileCoder:
+    coder = AdaptiveTileCoder(2, input_ranges=[(0, 1), (0, 1)], patience=50, max_tiles=tiles)
+    rng = np.random.default_rng(0)
+    while coder.tiles() < tiles:
+        x = rng.random(2)
+        coder.update(x, float(x[0] + x[1] > 1.0), 0.1)
+    return coder
+
+
+def test_benchmark_adaptive_update(benchmark):
+    coder = grown_adaptive_coder(256)
+    x = np.full(2, 0.37)
+
+    benchmark.group = 'atc-update-d2-tiles256'
+    benchmark(coder.update, x, 0.5, 0.1)
+
+
+def test_benchmark_adaptive_value(benchmark):
+    coder = grown_adaptive_coder(256)
+    x = np.full(2, 0.37)
+
+    benchmark.group = 'atc-value-d2-tiles256'
+    benchmark(coder.value, x)
+
+
+def test_benchmark_adaptive_value_batch(benchmark):
+    coder = grown_adaptive_coder(256)
+    states = np.random.default_rng(1).random((10_000, 2))
+
+    benchmark.group = 'atc-value-batch-n10000-d2-tiles256'
+    benchmark(coder.value, states)
