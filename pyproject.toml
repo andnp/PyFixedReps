@@ -14,7 +14,7 @@ useLibraryCodeForTypes = true
 
 [tool.maturin]
 features = ["pyo3/extension-module"]
-module-name = "PyFixedReps.rust"
+module-name = "PyFixedReps._rust"
 
 [project]
 name = "PyFixedReps-andnp"
