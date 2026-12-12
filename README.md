@@ -8,7 +8,7 @@ PyFixedReps provides fixed (non-neural) representations for linear function appr
 ## Install
 
 ```
-pip install PyFixedReps-andnp==4.1.2
+pip install PyFixedReps-andnp==5.0.0
 pip install "PyFixedReps-andnp[plot]"   # adds matplotlib for the plotting helpers
 ```
 

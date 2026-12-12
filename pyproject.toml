@@ -1,7 +1,7 @@
 [tool]
 [tool.commitizen]
 name = "cz_conventional_commits"
-version = "4.1.2"
+version = "5.0.0"
 tag_format = "$version"
 version_files = ["pyproject.toml", "README.md"]
 
@@ -24,7 +24,7 @@ module-name = "PyFixedReps._rust"
 
 [project]
 name = "PyFixedReps-andnp"
-version = "4.1.2"
+version = "5.0.0"
 description = "Fixed representations for linear reinforcement learning: tile coding, RBF, Fourier, Kanerva and more, with a Rust core"
 authors = [
     {name = "Andy Patterson", email = "andnpatterson@gmail.com"},
