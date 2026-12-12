@@ -7,7 +7,7 @@ from PyFixedReps import IFDD, TileCoder, grow, singletons, sparse_add, sparse_do
 
 
 def base_coder() -> TileCoder:
-    return TileCoder(2, singletons(range(2), tiles=2, tilings=1), input_ranges=[(0, 1), (0, 1)], scale_output=False)
+    return TileCoder(2, singletons(range(2), tiles=2, tilings=1), input_ranges=[(0, 1), (0, 1)])
 
 
 def xor_target(x: np.ndarray) -> float:
