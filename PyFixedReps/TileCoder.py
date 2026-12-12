@@ -54,7 +54,7 @@ class TileCoder(BaseRepresentation):
             i = n - (self._c.tilings / 2)
             return np.ones(self._c.dims) * i * (tile_length / self._c.tilings)
 
-        raise Exception('Unknown offset type')
+        raise ValueError('Unknown offset type')
 
     def get_indices(self, pos: npt.ArrayLike):
         pos_ = np.asarray(pos, dtype=np.float64)
