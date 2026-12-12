@@ -1,162 +1,239 @@
+from typing import cast
+
 import numpy as np
+import pytest
 
-from PyFixedReps import TileCoder, TileCoderConfig
+from PyFixedReps import TileCoder, Tiling
+from PyFixedReps.TileCoder import Bound, Offset
+
+# Hand-computed expectations use the roadmap offset formulas in unit space.
 
 
-def test_get_indices_1d_1tiling():
-    config = TileCoderConfig(
-        tiles=2,
-        tilings=1,
-        dims=1,
-    )
-    tc = TileCoder(config)
+class TestLayout:
+    def test_one_dim_cells_follow_tile_width(self):
+        """A single 1-D tiling with two tiles splits the unit interval at 0.5 and clips the upper edge."""
+        tc = TileCoder(1, [Tiling(dims=[0], tiles=2)])
 
-    indices = tc.get_indices([0])
-    assert list(indices) == [0]
+        assert tc.features() == 2
+        assert tc.active() == 1
+        assert list(tc.encode([0.0])) == [0]
+        assert list(tc.encode([0.4])) == [0]
+        assert list(tc.encode([0.5])) == [1]
+        assert list(tc.encode([1.0])) == [1]
 
-    indices = tc.get_indices([0.4])
-    assert list(indices) == [0]
+    def test_two_dims_first_dim_varies_fastest(self):
+        """Cells of a 2-D group are mixed-radix indexed with the first dim as the least significant digit."""
+        tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=2)])
 
-    indices = tc.get_indices([0.5])
-    assert list(indices) == [1]
+        assert tc.features() == 4
+        assert list(tc.encode([0.0, 0.0])) == [0]
+        assert list(tc.encode([0.99, 0.0])) == [1]
+        assert list(tc.encode([0.0, 0.99])) == [2]
+        assert list(tc.encode([0.6, 0.8])) == [3]
 
-    indices = tc.get_indices([1.0])
-    assert list(indices) == [1]
+    def test_features_count_tilings_times_cells(self):
+        """features() is tilings times the product of tiles, and active() is one index per tiling."""
+        tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=3, tilings=4)])
 
-def test_get_indices_2d_1tiling():
-    config = TileCoderConfig(
-        dims=2,
-        tilings=1,
-        tiles=2,
-    )
-    tc = TileCoder(config)
+        assert tc.features() == 4 * 3 * 3
+        assert tc.active() == 4
 
-    indices = tc.get_indices([0, 0])
-    assert list(indices) == [0]
 
-    indices = tc.get_indices([0.99, 0])
-    assert list(indices) == [1]
+class TestOffsets:
+    # Two dims with tiles=2 (width 0.5), tilings=4, input (0.3, 0.3).
+    # Each tiling has 4 cells, so tiling i starts at index 4 * i.
 
-    indices = tc.get_indices([0, 0.99])
-    assert list(indices) == [2]
+    def test_asymmetric_offsets_differ_per_dim(self):
+        """Asymmetric offsets shift dim j by (i * (2j + 1)) mod n, so the two dims move differently."""
+        tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=2, tilings=4, offset='asymmetric')])
 
-    indices = tc.get_indices([0.6, 0.8])
-    assert list(indices) == [3]
+        assert list(tc.encode([0.3, 0.3])) == [0, 6, 11, 13]
 
-def test_get_indices_1d_2tiling():
-    config = TileCoderConfig(
-        dims=1,
-        tilings=2,
-        tiles=2,
-    )
-    tc = TileCoder(config)
+    def test_cascade_offsets_shift_all_dims_equally(self):
+        """Cascade offsets shift every dim of tiling i by i * width / n."""
+        tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=2, tilings=4, offset='cascade')])
 
-    indices = tc.get_indices([0])
-    assert list(indices) == [0, 2]
+        assert list(tc.encode([0.3, 0.3])) == [0, 4, 11, 15]
 
-    indices = tc.get_indices([0.99])
-    assert list(indices) == [1, 3]
+    def test_even_offsets_center_the_tilings_around_zero(self):
+        """Even offsets shift tiling i by (i - n / 2) * width / n, so half the tilings move down."""
+        tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=2, tilings=4, offset='even')])
 
-    indices = tc.get_indices([.3])
-    assert list(indices) == [0, 3]
+        assert list(tc.encode([0.3, 0.3])) == [0, 4, 8, 12]
 
-    indices = tc.get_indices([.51])
-    assert list(indices) == [1, 3]
+    def test_asymmetric_is_the_default_offset(self):
+        """Omitting offset gives the same encoding as requesting asymmetric explicitly."""
+        default = TileCoder(2, [Tiling(dims=[0, 1], tiles=3, tilings=4)])
+        explicit = TileCoder(2, [Tiling(dims=[0, 1], tiles=3, tilings=4, offset='asymmetric')])
 
-def test_get_indices_2d_2tiling():
-    config = TileCoderConfig(
-        bound='clip',
-        dims=2,
-        tilings=2,
-        tiles=2,
-    )
-    tc = TileCoder(config)
+        for x in ([0.1, 0.9], [0.5, 0.5], [0.77, 0.2]):
+            assert list(default.encode(x)) == list(explicit.encode(x))
 
-    indices = tc.get_indices([0, 0])
-    assert list(indices) == [0, 4]
+    def test_random_offsets_reproduce_with_the_same_seed(self):
+        """Random offsets drawn from the same seed give identical encodings over a grid of states."""
+        grid = [[x, y] for x in np.linspace(0, 1, 7) for y in np.linspace(0, 1, 7)]
+        a = TileCoder(2, [Tiling(dims=[0, 1], tiles=4, tilings=3, offset='random')], seed=7)
+        b = TileCoder(2, [Tiling(dims=[0, 1], tiles=4, tilings=3, offset='random')], seed=7)
 
-    indices = tc.get_indices([0.99, 0.99])
-    assert list(indices) == [3, 7]
+        for x in grid:
+            assert list(a.encode(x)) == list(b.encode(x))
 
-    indices = tc.get_indices([.3, .2])
-    assert list(indices) == [0, 5]
+    def test_random_offsets_change_with_the_seed(self):
+        """A different seed moves at least one state into a different cell."""
+        grid = [[x, y] for x in np.linspace(0, 1, 7) for y in np.linspace(0, 1, 7)]
+        a = TileCoder(2, [Tiling(dims=[0, 1], tiles=4, tilings=3, offset='random')], seed=7)
+        b = TileCoder(2, [Tiling(dims=[0, 1], tiles=4, tilings=3, offset='random')], seed=8)
 
-    indices = tc.get_indices([.51, .51])
-    assert list(indices) == [3, 7]
+        assert any(list(a.encode(x)) != list(b.encode(x)) for x in grid)
 
-def test_get_indices_2d_2tiling_random():
 
-    config = TileCoderConfig(
-        dims=2,
-        tilings=2,
-        tiles=2,
-        offset='random',
-    )
+class TestBounds:
+    def test_clip_pins_out_of_range_inputs_to_edge_tiles(self):
+        """With clip, inputs below the range use the first tile and inputs above use the last."""
+        tc = TileCoder(1, [Tiling(dims=[0], tiles=4, bound='clip')])
 
-    rng = np.random.RandomState(42)
-    tc = TileCoder(config, rng=rng)
+        assert list(tc.encode([-0.5])) == [0]
+        assert list(tc.encode([1.5])) == [3]
 
-    indices = tc.get_indices([0, 0])
-    assert list(indices) == [2, 7]
+    # REGRESSION: the 4.x core used `% (tiles - 1)` under wrap, which made the last tile unreachable.
+    def test_wrap_reaches_the_last_tile(self):
+        """Under wrap with four tiles, x = 0.8 falls in the last tile (index 3), not a wrapped one."""
+        tc = TileCoder(1, [Tiling(dims=[0], tiles=4, bound='wrap')])
 
-def test_encode():
-    config = TileCoderConfig(
-        dims=2,
-        tilings=2,
-        tiles=2,
-        scale_output=False,
-    )
-    tc = TileCoder(config)
+        assert list(tc.encode([0.8])) == [3]
 
-    rep = tc.encode([0, 0.2])
-    expected = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+    def test_wrap_moves_an_offset_past_the_last_tile_to_the_first(self):
+        """A tiling offset that pushes the cell past the last tile wraps to tile 0 instead of clipping."""
+        tc = TileCoder(1, [Tiling(dims=[0], tiles=4, tilings=2, offset='cascade', bound='wrap')])
 
-    assert list(rep) == expected
+        assert list(tc.encode([0.9])) == [3, 4]
 
-def test_scaling():
-    config = TileCoderConfig(
-        dims=2,
-        tilings=2,
-        tiles=2,
-        input_ranges=[(-1, 1), (2.1, 4.1)],
-    )
-    tc = TileCoder(config)
+    def test_bound_can_be_set_per_dim(self):
+        """A bound sequence applies wrap to one dim and clip to another in the same group."""
+        tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=4, bound=['wrap', 'clip'])])
 
-    rep = tc.encode([-1, 2.5])
-    expected = [0.5, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0]
-    assert list(rep) == expected
+        # dim 0 wraps 1.25 to cell 1; dim 1 clips 1.5 to cell 3; index = 1 + 4 * 3
+        assert list(tc.encode([1.25, 1.5])) == [13]
 
-def test_tabular():
-    config = TileCoderConfig(
-        dims=2,
-        tiles=7,
-        tilings=1,
-        input_ranges=[(0, 7), (0, 7)],
-    )
-    tc = TileCoder(config)
+    @pytest.mark.parametrize('bound', ['clip', 'wrap'])
+    def test_single_tile_is_always_cell_zero(self, bound: Bound):
+        """With one tile per dim, any input lands in cell 0 of each tiling under either bound."""
+        tc = TileCoder(1, [Tiling(dims=[0], tiles=1, tilings=2, offset='cascade', bound=bound)])
 
-    out = []
-    for i in range(7):
-        for j in range(7):
-            rep = tc.encode([j, i])
-            out.append(rep)
+        for x in ([-1.0], [0.3], [2.0]):
+            assert list(tc.encode(x)) == [0, 1]
 
-    assert np.allclose(
-        np.stack(out),
-        np.eye(7 * 7),
-    )
 
-def test_benchmark_encode(benchmark):
-    config = TileCoderConfig(
-        dims=2,
-        tilings=2,
-        tiles=2,
-        scale_output=False,
-    )
-    tc = TileCoder(config)
-    point = [0, 0.2]
+class TestGroups:
+    def test_groups_concatenate_in_declaration_order(self):
+        """Each group occupies its own index block, laid out in the order the tilings are given."""
+        tc = TileCoder(2, [Tiling(dims=[0], tiles=2), Tiling(dims=[1], tiles=3)])
 
-    def test(tc, point):
-        tc.encode(point)
+        assert tc.features() == 5
+        assert list(tc.encode([0.6, 0.7])) == [1, 4]
 
-    benchmark(test, tc, point)
+
+class TestDenseOutput:
+    def test_encode_dense_places_scaled_values_at_active_indices(self):
+        """encode_dense puts 1 / tilings at each active index and zero elsewhere."""
+        tc = TileCoder(1, [Tiling(dims=[0], tiles=2, tilings=2)])
+
+        dense = tc.encode_dense([0.3])
+
+        assert dense.shape == (4,)
+        assert np.allclose(dense, [0.5, 0.0, 0.0, 0.5])
+
+    def test_scale_output_off_uses_unit_values(self):
+        """With scale_output off, active entries are 1.0 regardless of the number of tilings."""
+        tc = TileCoder(1, [Tiling(dims=[0], tiles=2, tilings=2)], scale_output=False)
+
+        assert tc.value() == 1.0
+        assert np.allclose(tc.encode_dense([0.3]), [1.0, 0.0, 0.0, 1.0])
+
+    def test_value_is_inverse_of_active_when_scaled(self):
+        """With scale_output on, value() is 1 / active() so each encoding sums to one."""
+        tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=3, tilings=4)])
+
+        assert tc.value() == 0.25
+
+    def test_encode_dense_matches_encode(self):
+        """Dense output is nonzero exactly at the sparse indices and carries value() there."""
+        tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=3, tilings=2), Tiling(dims=[1], tiles=5)])
+        x = [0.42, 0.87]
+
+        indices = tc.encode(x)
+        dense = tc.encode_dense(x)
+
+        assert dense.shape == (tc.features(),)
+        assert set(np.flatnonzero(dense)) == set(indices.tolist())
+        assert np.allclose(dense[indices], tc.value())
+
+
+class TestInputRanges:
+    def test_inputs_are_scaled_by_their_own_range(self):
+        """Each dim is normalized by its own (lo, hi) before cell lookup."""
+        tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=2)], input_ranges=[(-1, 1), (2.1, 4.1)])
+
+        # u = (0.75, 0.5) -> cells (1, 1) -> index 1 + 2 * 1
+        assert list(tc.encode([0.5, 3.1])) == [3]
+
+    def test_none_range_defaults_to_unit_interval(self):
+        """A None range leaves that dim on the unit interval while other dims use their own range."""
+        tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=2)], input_ranges=[None, (0, 10)])
+
+        # u = (0.6, 0.5) -> cells (1, 1) -> index 3
+        assert list(tc.encode([0.6, 5.0])) == [3]
+
+
+class TestValidation:
+    def test_empty_tiling_list_is_rejected(self):
+        """A coder with no tilings has nothing to encode and is refused up front."""
+        with pytest.raises(ValueError, match='at least one Tiling'):
+            TileCoder(2, [])
+
+    def test_empty_dims_in_a_tiling_is_rejected(self):
+        """A group must cross at least one input dim."""
+        with pytest.raises(ValueError, match='must not be empty'):
+            TileCoder(2, [Tiling(dims=[], tiles=2)])
+
+    def test_tiles_sequence_must_match_dims(self):
+        """Per-dim tiles must have one entry for each crossed dim."""
+        with pytest.raises(ValueError, match='tiles has 1 entries for 2 dims'):
+            TileCoder(2, [Tiling(dims=[0, 1], tiles=[2])])
+
+    def test_zero_tiles_is_rejected(self):
+        """Each dim needs at least one tile."""
+        with pytest.raises(ValueError, match='at least 1'):
+            TileCoder(1, [Tiling(dims=[0], tiles=0)])
+
+    def test_bound_sequence_must_match_dims(self):
+        """Per-dim bounds must have one entry for each crossed dim."""
+        with pytest.raises(ValueError, match='bound has 1 entries for 2 dims'):
+            TileCoder(2, [Tiling(dims=[0, 1], tiles=2, bound=['clip'])])
+
+    def test_unknown_bound_name_is_rejected(self):
+        """Only clip and wrap are valid bounds."""
+        with pytest.raises(ValueError, match="unknown bound 'bounce'"):
+            TileCoder(1, [Tiling(dims=[0], tiles=2, bound=cast(Bound, 'bounce'))])
+
+    def test_unknown_offset_name_is_rejected(self):
+        """Only the four named offset strategies are valid."""
+        with pytest.raises(ValueError, match="unknown offset 'bogus'"):
+            TileCoder(1, [Tiling(dims=[0], tiles=2, offset=cast(Offset, 'bogus'))])
+
+    def test_input_ranges_length_must_match_dims(self):
+        """Ranges are given for every input dim or not at all."""
+        with pytest.raises(ValueError, match='input_ranges has 1 entries for 2 dims'):
+            TileCoder(2, [Tiling(dims=[0], tiles=2)], input_ranges=[(0, 1)])
+
+    def test_group_dim_outside_the_input_is_rejected(self):
+        """A group that references a dim beyond the input size is refused by the core."""
+        with pytest.raises(ValueError):
+            TileCoder(2, [Tiling(dims=[5], tiles=2)])
+
+    def test_encode_rejects_a_two_dimensional_state(self):
+        """encode takes one state at a time until batch support lands."""
+        tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=2)])
+
+        with pytest.raises(ValueError, match='1-D'):
+            tc.encode([[0.0, 0.0]])
