@@ -5,6 +5,10 @@ version = "4.1.2"
 tag_format = "$version"
 version_files = ["pyproject.toml", "README.md"]
 
+[tool.ruff.lint]
+# CamelCase module names are the package import paths (PyFixedReps.TileCoder)
+ignore = ["N999"]
+
 [tool.pyright]
 include = ['src']
 venvPath = '.'
