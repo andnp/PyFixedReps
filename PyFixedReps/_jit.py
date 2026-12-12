@@ -1,6 +1,6 @@
 import logging
-from typing import Any
 from collections.abc import Callable
+from typing import Any
 
 _has_warned = False
 

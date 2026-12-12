@@ -1,5 +1,5 @@
-from typing import overload
 from collections.abc import Callable, Iterable
+from typing import overload
 
 @overload
 def njit[T](cache: bool = False, parallel: bool = False, nogil: bool = False, fastmath: bool = False) -> Callable[[T], T]: ...

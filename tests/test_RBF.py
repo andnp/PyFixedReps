@@ -1,5 +1,7 @@
 import numpy as np
+
 from PyFixedReps.RBF import RBF
+
 
 def test_encode():
     rbf = RBF({

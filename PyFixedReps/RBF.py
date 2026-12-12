@@ -1,7 +1,9 @@
 import numpy as np
 import numpy.typing as npt
+
 from PyFixedReps._jit import try2jit
 from PyFixedReps.BaseRepresentation import BaseRepresentation
+
 
 @try2jit
 def gaussian_dist(x: np.ndarray, centers: np.ndarray, width: float):
