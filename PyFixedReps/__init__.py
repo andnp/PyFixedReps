@@ -6,6 +6,7 @@ from .IFDD import IFDD as IFDD
 from .IFDD import grow as grow
 from .Kanerva import Kanerva as Kanerva
 from .Polynomial import Polynomial as Polynomial
+from .ProtoValueFunctions import ProtoValueFunctions as ProtoValueFunctions
 from .RandomFourier import RandomFourier as RandomFourier
 from .RBF import RBF as RBF
 from .sparse import sparse_add as sparse_add
