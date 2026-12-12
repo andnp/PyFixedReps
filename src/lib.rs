@@ -6,6 +6,8 @@ use rayon::prelude::*;
 
 mod adaptive;
 mod atc;
+mod ifdd;
+mod ifdd_py;
 mod plan;
 mod rbf;
 mod sparse;
@@ -160,5 +162,6 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<tile_coder::TileCoderCore>()?;
     m.add_class::<traces::SparseTraces>()?;
     m.add_class::<adaptive::AdaptiveTileCoderCore>()?;
+    m.add_class::<ifdd_py::IfddCore>()?;
     Ok(())
 }
