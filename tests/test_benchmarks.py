@@ -9,6 +9,7 @@ from PyFixedReps import (
     Fourier,
     Kanerva,
     Polynomial,
+    ProtoValueFunctions,
     RandomFourier,
     SparseTraces,
     TileCoder,
@@ -115,6 +116,37 @@ def test_benchmark_kanerva_encode_batch(benchmark, prototypes: int):
 
     benchmark.group = f'kanerva-encode-batch-n10000-p{prototypes}-k16-d8'
     benchmark(kanerva.encode, states)
+
+
+def test_benchmark_proto_value_fit(benchmark):
+    samples = np.random.default_rng(0).random((1000, 2))
+
+    benchmark.group = 'pvf-fit-m1000-d2-k10-f20'
+    benchmark.pedantic(
+        ProtoValueFunctions.fit,
+        args=(samples,),
+        kwargs={'features': 20, 'neighbors': 10},
+        rounds=3,
+        iterations=1,
+    )
+
+
+def test_benchmark_proto_value_encode(benchmark):
+    samples = np.random.default_rng(0).random((1000, 2))
+    pvf = ProtoValueFunctions.fit(samples, features=20, neighbors=10)
+    x = np.full(2, 0.37)
+
+    benchmark.group = 'pvf-encode-m1000-d2-k10-f20'
+    benchmark(pvf.encode, x)
+
+
+def test_benchmark_proto_value_encode_batch(benchmark):
+    samples = np.random.default_rng(0).random((1000, 2))
+    pvf = ProtoValueFunctions.fit(samples, features=20, neighbors=10)
+    states = np.random.default_rng(1).random((10_000, 2))
+
+    benchmark.group = 'pvf-encode-batch-n10000-m1000-d2-k10-f20'
+    benchmark(pvf.encode, states)
 
 
 def test_benchmark_fourier_encode(benchmark):
