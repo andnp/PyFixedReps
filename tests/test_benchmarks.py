@@ -1,3 +1,5 @@
+import itertools
+
 import numpy as np
 import pytest
 
@@ -5,11 +7,14 @@ from PyFixedReps import (
     Fourier,
     Polynomial,
     RandomFourier,
+    SparseTraces,
     TileCoder,
     Tiling,
     full,
     pairs,
     singletons,
+    sparse_add,
+    sparse_dot,
 )
 from PyFixedReps.RBF import RBF
 
@@ -137,3 +142,116 @@ def test_benchmark_random_fourier_encode_batch(benchmark):
 
     benchmark.group = 'random-fourier-encode-batch-n10000-f256-d4'
     benchmark(rf.encode, states)
+
+
+SPARSE_FEATURES = 2**20
+SPARSE_ACTIVE = 32
+SPARSE_BATCH = 1024
+
+
+def _sparse_weights() -> np.ndarray:
+    return np.random.default_rng(0).normal(size=SPARSE_FEATURES)
+
+
+def _sparse_indices(shape: int | tuple[int, int]) -> np.ndarray:
+    return np.random.default_rng(1).integers(0, SPARSE_FEATURES, size=shape)
+
+
+def test_benchmark_sparse_dot(benchmark):
+    w = _sparse_weights()
+    idx = _sparse_indices(SPARSE_ACTIVE)
+
+    benchmark.group = 'sparse-dot-k32-f2^20'
+    benchmark(sparse_dot, w, idx)
+
+
+def test_benchmark_sparse_dot_numpy(benchmark):
+    w = _sparse_weights()
+    idx = _sparse_indices(SPARSE_ACTIVE)
+
+    benchmark.group = 'sparse-dot-k32-f2^20'
+    benchmark(lambda: w[idx].sum())
+
+
+def test_benchmark_sparse_add(benchmark):
+    w = _sparse_weights()
+    idx = _sparse_indices(SPARSE_ACTIVE)
+
+    benchmark.group = 'sparse-add-k32-f2^20'
+    benchmark(sparse_add, w, idx, 0.5)
+
+
+def test_benchmark_sparse_add_numpy(benchmark):
+    w = _sparse_weights()
+    idx = _sparse_indices(SPARSE_ACTIVE)
+
+    benchmark.group = 'sparse-add-k32-f2^20'
+    benchmark(np.add.at, w, idx, 0.5)
+
+
+def test_benchmark_sparse_dot_batch(benchmark):
+    w = _sparse_weights()
+    idx = _sparse_indices((SPARSE_BATCH, SPARSE_ACTIVE))
+
+    benchmark.group = 'sparse-dot-batch-n1024-k32-f2^20'
+    benchmark(sparse_dot, w, idx)
+
+
+def test_benchmark_sparse_dot_batch_numpy(benchmark):
+    w = _sparse_weights()
+    idx = _sparse_indices((SPARSE_BATCH, SPARSE_ACTIVE))
+
+    benchmark.group = 'sparse-dot-batch-n1024-k32-f2^20'
+    benchmark(lambda: w[idx].sum(axis=1))
+
+
+def test_benchmark_sparse_add_batch(benchmark):
+    w = _sparse_weights()
+    idx = _sparse_indices((SPARSE_BATCH, SPARSE_ACTIVE))
+    deltas = np.random.default_rng(2).normal(size=SPARSE_BATCH)
+
+    benchmark.group = 'sparse-add-batch-n1024-k32-f2^20'
+    benchmark(sparse_add, w, idx, deltas)
+
+
+def test_benchmark_sparse_add_batch_numpy(benchmark):
+    w = _sparse_weights()
+    idx = _sparse_indices((SPARSE_BATCH, SPARSE_ACTIVE))
+    deltas = np.random.default_rng(2).normal(size=SPARSE_BATCH)
+
+    benchmark.group = 'sparse-add-batch-n1024-k32-f2^20'
+    benchmark(np.add.at, w, idx, deltas[:, None])
+
+
+def _live_trace_batches() -> list[np.ndarray]:
+    rng = np.random.default_rng(3)
+    pool = rng.choice(SPARSE_FEATURES, size=500, replace=False)
+    return [pool[rng.choice(500, size=SPARSE_ACTIVE, replace=False)] for _ in range(64)]
+
+
+def test_benchmark_sparse_traces_cycle(benchmark):
+    batches = itertools.cycle(_live_trace_batches())
+    traces = SparseTraces(SPARSE_FEATURES)
+    w = _sparse_weights()
+
+    def cycle():
+        traces.decay(0.9)
+        traces.add(next(batches))
+        traces.apply(w, 0.1)
+
+    benchmark.group = 'traces-cycle-live500-f2^20'
+    benchmark(cycle)
+
+
+def test_benchmark_dense_traces_cycle(benchmark):
+    batches = itertools.cycle(_live_trace_batches())
+    dense = np.zeros(SPARSE_FEATURES)
+    w = _sparse_weights()
+
+    def cycle():
+        np.multiply(dense, 0.9, out=dense)
+        np.add.at(dense, next(batches), 1.0)
+        np.add(w, 0.1 * dense, out=w)
+
+    benchmark.group = 'traces-cycle-live500-f2^20'
+    benchmark(cycle)
