@@ -3,7 +3,7 @@ from typing import cast
 import numpy as np
 import pytest
 
-from PyFixedReps import TileCoder, Tiling
+from PyFixedReps import TileCoder, Tiling, full, pairs, singletons
 from PyFixedReps.TileCoder import Bound, Offset
 
 # Hand-computed expectations use the roadmap offset formulas in unit space.
@@ -330,6 +330,53 @@ class TestBatch:
 
         assert np.allclose(tc.encode_dense([0.5]), [3.0])
         assert np.allclose(tc.encode_dense([[0.1], [0.9]]), [[3.0], [3.0]])
+
+
+class TestGroupHelpers:
+    def test_singletons_make_one_group_per_dim(self):
+        """singletons yields one single-dim group for each dim, in order."""
+        groups = singletons(range(3), 8, 4)
+
+        assert [g.dims for g in groups] == [(0,), (1,), (2,)]
+        assert all(g.tilings == 4 for g in groups)
+
+    def test_pairs_make_one_group_per_unordered_pair(self):
+        """pairs yields one group for each unordered pair of dims, in combination order."""
+        groups = pairs(range(3), 8, 1)
+
+        assert [g.dims for g in groups] == [(0, 1), (0, 2), (1, 2)]
+
+    def test_full_makes_one_group_over_all_dims(self):
+        """full yields a single group that crosses every dim."""
+        groups = full(range(3), 8, 1)
+
+        assert [g.dims for g in groups] == [(0, 1, 2)]
+
+    def test_include_dims_are_appended_with_unit_tiles(self):
+        """Included dims come after the generated dims and get a single tile, since they are expected to be discrete."""
+        groups = pairs(range(3), 8, 1, include=[3])
+
+        assert [g.dims for g in groups] == [(0, 1, 3), (0, 2, 3), (1, 2, 3)]
+        assert all(g.tiles == [8, 8, 1] for g in groups)
+
+    def test_options_are_forwarded_to_each_tiling(self):
+        """Offset, bound and hash_size keyword arguments apply to every generated tiling."""
+        groups = singletons(range(2), 8, 2, offset='cascade', bound='wrap', hash_size=16)
+
+        assert all(g.offset == 'cascade' and g.bound == 'wrap' and g.hash_size == 16 for g in groups)
+        assert TileCoder(2, groups).features() == 2 * 16
+
+    def test_singletons_with_an_action_dim_encode_one_block_per_dim(self):
+        """Crossing each continuous dim with a discrete action gives one index block per dim, each in its own range."""
+        tc = TileCoder(5, singletons(range(4), 8, 4, include=[4]), discrete={4: 3})
+
+        indices = tc.encode([0.1, 0.5, 0.9, 0.3, 2])
+
+        assert tc.features() == 4 * 4 * 8 * 3
+        assert indices.shape == (16,)
+        for g in range(4):
+            block = indices[4 * g:4 * g + 4]
+            assert np.all((block >= 96 * g) & (block < 96 * (g + 1)))
 
 
 class TestValidation:
