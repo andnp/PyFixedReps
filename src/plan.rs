@@ -24,6 +24,7 @@ pub struct GroupSpec {
     pub axes: Vec<Axis>,
     pub tilings: u32,
     pub offsets: Vec<f64>,
+    pub hash_size: Option<u64>,
 }
 
 struct Group {
@@ -33,6 +34,7 @@ struct Group {
     offsets: Vec<f64>,
     cells: u64,
     base: u64,
+    hash_size: Option<u64>,
 }
 
 pub struct Plan {
@@ -75,6 +77,9 @@ pub enum PlanError {
     ZeroCardinality {
         group: usize,
     },
+    ZeroHashSize {
+        group: usize,
+    },
     ZeroTilings {
         group: usize,
     },
@@ -99,6 +104,13 @@ pub enum EncodeError {
     DimMismatch { expected: usize, got: usize },
     NonFinite { dim: usize, value: f64 },
     DiscreteOutOfRange { dim: usize, value: f64 },
+}
+
+fn splitmix64(v: u64) -> u64 {
+    let mut z = v.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
 }
 
 fn input_of(axis: &Axis) -> usize {
@@ -145,7 +157,7 @@ impl Plan {
                 return Err(PlanError::NoAxes { group: g });
             }
 
-            let mut cells: u64 = 1;
+            let mut cells: Option<u64> = Some(1);
             for (j, axis) in spec.axes.iter().enumerate() {
                 let input = input_of(axis);
 
@@ -173,9 +185,7 @@ impl Plan {
                         cardinality
                     }
                 };
-                cells = cells
-                    .checked_mul(u64::from(values))
-                    .ok_or(PlanError::Overflow { group: g })?;
+                cells = cells.and_then(|c| c.checked_mul(u64::from(values)));
             }
 
             if spec.tilings == 0 {
@@ -201,9 +211,17 @@ impl Plan {
                 return Err(PlanError::NonFiniteOffset { group: g });
             }
 
-            let size = u64::from(spec.tilings)
-                .checked_mul(cells)
-                .ok_or(PlanError::Overflow { group: g })?;
+            let (size, cells) = match spec.hash_size {
+                Some(0) => return Err(PlanError::ZeroHashSize { group: g }),
+                Some(hash_size) => (hash_size, 0),
+                None => {
+                    let cells = cells.ok_or(PlanError::Overflow { group: g })?;
+                    let size = u64::from(spec.tilings)
+                        .checked_mul(cells)
+                        .ok_or(PlanError::Overflow { group: g })?;
+                    (size, cells)
+                }
+            };
             let group_base = base;
             base = base
                 .checked_add(size)
@@ -219,6 +237,7 @@ impl Plan {
                 offsets: spec.offsets,
                 cells,
                 base: group_base,
+                hash_size: spec.hash_size,
             });
         }
 
@@ -257,12 +276,16 @@ impl Plan {
         debug_assert_eq!(out.len(), self.active);
 
         let mut k = 0;
-        for group in &self.groups {
+        for (g, group) in self.groups.iter().enumerate() {
             for i in 0..group.tilings as usize {
                 let row = &group.offsets[i * group.n_cont..(i + 1) * group.n_cont];
 
                 let mut idx: u64 = 0;
                 let mut mult: u64 = 1;
+                let mut h = match group.hash_size {
+                    Some(_) => splitmix64(splitmix64(g as u64) ^ i as u64),
+                    None => 0,
+                };
                 let mut cont = 0;
                 for axis in &group.axes {
                     let (c, values) = match *axis {
@@ -292,11 +315,20 @@ impl Plan {
                             (v as i64, cardinality)
                         }
                     };
-                    idx += c as u64 * mult;
-                    mult *= u64::from(values);
+                    match group.hash_size {
+                        Some(_) => h = splitmix64(h ^ c as u64),
+                        None => {
+                            idx += c as u64 * mult;
+                            mult *= u64::from(values);
+                        }
+                    }
                 }
 
-                out[k] = (group.base + i as u64 * group.cells + idx) as i64;
+                let index = match group.hash_size {
+                    Some(hash_size) => group.base + h % hash_size,
+                    None => group.base + i as u64 * group.cells + idx,
+                };
+                out[k] = index as i64;
                 k += 1;
             }
         }
@@ -328,6 +360,7 @@ impl fmt::Display for PlanError {
             Self::ZeroCardinality { group } => {
                 write!(f, "group {group} has a discrete axis with cardinality 0")
             }
+            Self::ZeroHashSize { group } => write!(f, "group {group} has hash_size 0"),
             Self::ZeroTilings { group } => write!(f, "group {group} has 0 tilings"),
             Self::OffsetsLength {
                 group,
@@ -387,6 +420,7 @@ mod tests {
             axes,
             tilings,
             offsets,
+            hash_size: None,
         }
     }
 

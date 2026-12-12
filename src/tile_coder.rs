@@ -13,6 +13,7 @@ struct GroupArgs {
     discrete: Vec<bool>,
     tilings: u32,
     offsets: Vec<f64>,
+    hash_size: Option<u64>,
 }
 
 #[pyclass(frozen)]
@@ -63,6 +64,7 @@ impl TileCoderCore {
                     axes,
                     tilings: args.tilings,
                     offsets: args.offsets,
+                    hash_size: args.hash_size,
                 })
             })
             .collect::<PyResult<Vec<_>>>()?;
