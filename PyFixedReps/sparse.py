@@ -1,6 +1,8 @@
 import numpy as np
 import numpy.typing as npt
 
+from PyFixedReps._rust import sparse_add as _sparse_add
+from PyFixedReps._rust import sparse_add_batch as _sparse_add_batch
 from PyFixedReps._rust import sparse_dot as _sparse_dot
 from PyFixedReps._rust import sparse_dot_batch as _sparse_dot_batch
 
@@ -30,4 +32,27 @@ def sparse_dot(
         return _sparse_dot(column, indices, scale)
     if indices.ndim == 2:
         return _sparse_dot_batch(column, indices, scale)
+    raise ValueError(f'idx must be 1-D or 2-D, got {indices.ndim}-D')
+
+
+def sparse_add(
+    w: np.ndarray,
+    idx: npt.ArrayLike,
+    delta: float | npt.ArrayLike,
+    scale: float = 1.0,
+    *,
+    action: int | None = None,
+):
+    target = _weights(w, action)
+    indices = np.asarray(idx, dtype=np.int64)
+    delta_array = np.asarray(delta, dtype=np.float64)
+    if indices.ndim == 1:
+        if delta_array.ndim != 0:
+            raise ValueError('a 1-D idx takes a scalar delta')
+        _sparse_add(target, indices, float(delta_array), scale)
+        return
+    if indices.ndim == 2:
+        deltas = np.full(indices.shape[0], float(delta_array)) if delta_array.ndim == 0 else delta_array
+        _sparse_add_batch(target, indices, deltas, scale)
+        return
     raise ValueError(f'idx must be 1-D or 2-D, got {indices.ndim}-D')

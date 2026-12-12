@@ -4,6 +4,7 @@ from .Fourier import Fourier as Fourier
 from .Polynomial import Polynomial as Polynomial
 from .RandomFourier import RandomFourier as RandomFourier
 from .RBF import RBF as RBF
+from .sparse import sparse_add as sparse_add
 from .sparse import sparse_dot as sparse_dot
 from .TileCoder import Tiling as Tiling
 from .TileCoder import full as full
