@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from PyFixedReps import sparse_add, sparse_dot
+from PyFixedReps import RBF, sparse_add, sparse_dot
 
 
 def dense_features(features: int, idx: np.ndarray) -> np.ndarray:
@@ -36,17 +36,43 @@ class TestSparseDot:
         assert result.shape == (10,)
         assert np.allclose(result, expected)
 
-    def test_scale_multiplies_the_result(self):
-        """The scale argument multiplies the sum of the selected weights."""
+    def test_values_weight_each_selected_feature(self):
+        """Each selected weight is multiplied by its own value before summing."""
         w = np.array([1.0, 2.0, 3.0])
 
-        assert np.isclose(sparse_dot(w, [0, 2], 0.5), 2.0)
+        assert np.isclose(sparse_dot(w, [0, 2], [0.5, 2.0]), 6.5)
 
-    def test_default_scale_is_one(self):
-        """Omitting scale is the same as passing 1.0."""
+    def test_none_values_is_the_same_as_all_ones(self):
+        """Omitting values is the same as passing one for every active feature."""
         w = np.array([1.0, 2.0, 3.0])
 
-        assert sparse_dot(w, [0, 2]) == sparse_dot(w, [0, 2], 1.0)
+        assert sparse_dot(w, [0, 2]) == sparse_dot(w, [0, 2], np.ones(2))
+
+    @pytest.mark.parametrize('seed', [0, 1])
+    def test_batch_values_equal_row_weighted_sums(self, seed: int):
+        """With values, each batch row is the weighted sum of its selected weights."""
+        rng = np.random.default_rng(seed)
+        w = rng.normal(size=32)
+        idx = rng.integers(0, 32, size=(6, 4))
+        values = rng.normal(size=(6, 4))
+
+        expected = (w[idx] * values).sum(axis=1)
+
+        assert np.allclose(sparse_dot(w, idx, values), expected)
+
+    def test_rbf_sparse_output_equals_the_dense_dot_product(self):
+        """RBF encode_sparse indices and values give the same dot product as its dense activations kept at those indices."""
+        rng = np.random.default_rng(3)
+        centers = rng.random((16, 3))
+        rbf = RBF(centers, width=0.4, k_nearest=4)
+        w = rng.normal(size=16)
+        state = rng.random(3)
+        idx, values = rbf.encode_sparse(state)
+
+        kept = np.zeros(16)
+        np.add.at(kept, idx, values)
+
+        assert np.allclose(sparse_dot(w, idx, values), kept @ w)
 
     def test_duplicate_indices_count_twice(self):
         """Repeating an index adds its weight once per occurrence."""
@@ -143,13 +169,73 @@ class TestSparseAdd:
 
         assert np.array_equal(w, [0.0, 0.5, 0.0])
 
-    def test_scale_multiplies_the_delta(self):
-        """The effective update per index is delta times scale."""
+    def test_values_multiply_the_delta_per_index(self):
+        """The update to each index is delta times that index's value."""
         w = np.zeros(3)
 
-        sparse_add(w, [0, 2], 2.0, 0.25)
+        sparse_add(w, [0, 2], 2.0, [0.25, 1.0])
 
-        assert np.array_equal(w, [0.5, 0.0, 0.5])
+        assert np.array_equal(w, [0.5, 0.0, 2.0])
+
+    def test_duplicate_indices_accumulate_their_own_values(self):
+        """Each occurrence of a repeated index adds delta times its own value."""
+        w = np.zeros(3)
+
+        sparse_add(w, [1, 1], 2.0, [0.5, 0.25])
+
+        assert np.array_equal(w, [0.0, 1.5, 0.0])
+
+    def test_rbf_sparse_output_updates_the_dense_weights(self):
+        """RBF encode_sparse indices and values drive sparse_add to the same update as the dense kept activations."""
+        rng = np.random.default_rng(4)
+        centers = rng.random((16, 3))
+        rbf = RBF(centers, width=0.4, k_nearest=4)
+        w = rng.normal(size=16)
+        expected = w.copy()
+        idx, values = rbf.encode_sparse(rng.random(3))
+
+        kept = np.zeros(16)
+        np.add.at(kept, idx, values)
+        expected += 0.5 * kept
+        sparse_add(w, idx, 0.5, values)
+
+        assert np.allclose(w, expected)
+
+
+class TestValuesShape:
+    def test_dot_values_must_match_the_index_length(self):
+        """A 1-D values array must have one entry per index."""
+        with pytest.raises(ValueError):
+            sparse_dot(np.zeros(6), [0, 1, 2], [1.0, 1.0])
+
+    def test_batch_dot_values_must_match_the_index_shape(self):
+        """Batch values must have the same (N, k) shape as idx."""
+        with pytest.raises(ValueError):
+            sparse_dot(np.zeros(6), [[0, 1], [2, 3]], np.ones((2, 3)))
+
+    def test_one_dimensional_values_do_not_match_batch_idx(self):
+        """A 1-D values array does not match a 2-D idx."""
+        with pytest.raises(ValueError):
+            sparse_dot(np.zeros(6), [[0, 1], [2, 3]], np.ones(4))
+
+    def test_add_values_must_match_the_index_length(self):
+        """Mismatched values fail before any weight is written."""
+        w = np.arange(4.0)
+        before = w.copy()
+
+        with pytest.raises(ValueError):
+            sparse_add(w, [0, 1], 1.0, [1.0])
+
+        assert np.array_equal(w, before)
+
+    def test_batch_add_values_must_match_the_index_shape(self):
+        """Batch values must have the same (N, k) shape as idx."""
+        w = np.zeros(6)
+
+        with pytest.raises(ValueError):
+            sparse_add(w, [[0, 1], [2, 3]], 1.0, np.ones((1, 2)))
+
+        assert np.array_equal(w, np.zeros(6))
 
 
 class TestSparseAddBatch:
@@ -162,9 +248,9 @@ class TestSparseAddBatch:
         batched = np.zeros(32)
         sequential = np.zeros(32)
 
-        sparse_add(batched, idx, deltas, 0.1)
+        sparse_add(batched, idx, deltas)
         for row, delta in zip(idx, deltas):
-            sparse_add(sequential, row, delta, 0.1)
+            sparse_add(sequential, row, delta)
 
         assert np.allclose(batched, sequential)
 
