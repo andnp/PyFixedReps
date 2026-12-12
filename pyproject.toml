@@ -25,7 +25,7 @@ module-name = "PyFixedReps._rust"
 [project]
 name = "PyFixedReps-andnp"
 version = "4.1.2"
-description = ""
+description = "Fixed representations for linear reinforcement learning: tile coding, RBF, Fourier, Kanerva and more, with a Rust core"
 authors = [
     {name = "Andy Patterson", email = "andnpatterson@gmail.com"},
 ]
