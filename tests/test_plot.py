@@ -8,7 +8,7 @@ import pytest
 from matplotlib.axes import Axes
 from matplotlib.patches import Rectangle
 
-from PyFixedReps import RBF, AdaptiveTileCoder, TileCoder, Tiling
+from PyFixedReps import RBF, AdaptiveTileCoder, BaseRepresentation, TileCoder, Tiling
 from PyFixedReps.plot import plot_features, plot_partition, plot_tilings
 
 
@@ -25,6 +25,14 @@ def step_coder(seed: int) -> AdaptiveTileCoder:
         x = rng.random(2)
         coder.update(x, float(x[0] >= 0.3), 0.1)
     return coder
+
+
+class Identity(BaseRepresentation):
+    def features(self):
+        return 2
+
+    def encode(self, s):
+        return np.asarray(s, dtype=np.float64)
 
 
 def rectangle_containing(ax: Axes, point: tuple[float, float]) -> Rectangle:
@@ -99,8 +107,8 @@ class TestPlotPartition:
         plot_partition(coder, ax=ax)
 
         rectangles = [patch for patch in ax.patches if isinstance(patch, Rectangle)]
-        assert coder.tiles() > 2
-        assert len(rectangles) == coder.tiles()
+        assert coder.features() > 2
+        assert len(rectangles) == coder.features()
 
     def test_colours_tiles_by_their_value(self):
         """Tiles that predict 0 and tiles that predict 1 are coloured at the two ends of the colormap."""
@@ -169,7 +177,7 @@ class TestPlotFeatures:
     def test_unsupported_encoding_raises_a_type_error(self):
         """A representation whose encode returns neither dense floats nor integer indices cannot be plotted."""
 
-        class BooleanEncoder:
+        class BooleanEncoder(BaseRepresentation):
             def encode(self, s):
                 return np.zeros((np.asarray(s).shape[0], 1), dtype=bool)
 
@@ -178,3 +186,14 @@ class TestPlotFeatures:
 
         with pytest.raises(TypeError):
             plot_features(BooleanEncoder(), feature=0, ax=plt.figure().gca())
+
+
+class TestPlotFeaturesContract:
+    def test_identity_representation_plots_its_raw_coordinate(self):
+        """A base-representation subclass is plotted by feature value over the grid, here the x coordinate."""
+        ax = plt.figure().gca()
+
+        plot_features(Identity(), feature=0, extent=((0.0, 1.0), (0.0, 1.0)), resolution=8, ax=ax)
+
+        image = np.asarray(ax.get_images()[0].get_array())
+        assert np.allclose(image, np.broadcast_to(np.linspace(0.0, 1.0, 8), (8, 8)))

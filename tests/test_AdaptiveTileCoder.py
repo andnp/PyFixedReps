@@ -60,7 +60,7 @@ class TestPickling:
         restored = pickle.loads(pickle.dumps(coder))
         xs = np.linspace(0, 1, 101)[:, None]
 
-        assert restored.tiles() == coder.tiles()
+        assert restored.features() == coder.features()
         assert np.array_equal(restored.bounds(), coder.bounds())
         assert np.allclose(restored.value(xs), coder.value(xs))
 
@@ -70,7 +70,7 @@ class TestPolicyCriterion:
         """With successor states that flip the greedy action, the policy criterion splits a tile the value criterion would leave alone."""
         coder = AdaptiveTileCoder(1, input_ranges=[(0, 1)], patience=50, criterion='policy')
         train_on_step(coder, 5_000, seed=4)
-        before = coder.tiles()
+        before = coder.features()
         rng = np.random.default_rng(5)
 
         for _ in range(5_000):
@@ -78,13 +78,13 @@ class TestPolicyCriterion:
             x = rng.random(1)
             coder.update(x, step(x), 0.1)
 
-        assert coder.tiles() > before
+        assert coder.features() > before
 
     def test_no_observed_flips_means_no_split(self):
         """Without successor observations there are no counters to split on, so the partition stays put."""
         coder = train_on_step(AdaptiveTileCoder(1, input_ranges=[(0, 1)], patience=50, criterion='policy'), 5_000, seed=6)
 
-        assert coder.tiles() == 2
+        assert coder.features() == 2
 
 
 class TestValidation:

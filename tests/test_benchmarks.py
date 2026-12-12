@@ -313,7 +313,7 @@ def test_benchmark_dense_traces_cycle(benchmark):
 def grown_adaptive_coder(tiles: int) -> AdaptiveTileCoder:
     coder = AdaptiveTileCoder(2, input_ranges=[(0, 1), (0, 1)], patience=50, max_tiles=tiles)
     rng = np.random.default_rng(0)
-    while coder.tiles() < tiles:
+    while coder.features() < tiles:
         x = rng.random(2)
         coder.update(x, float(x[0] + x[1] > 1.0), 0.1)
     return coder
