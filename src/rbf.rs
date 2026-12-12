@@ -20,6 +20,31 @@ pub fn gaussian_into(
     }
 }
 
+pub fn sparse_into(
+    x: ArrayView1<f64>,
+    centers: ArrayView2<f64>,
+    widths: ArrayView1<f64>,
+    k: usize,
+    indices: &mut [i64],
+    values: &mut [f64],
+) {
+    let mut activations = vec![0.0; centers.nrows()];
+    gaussian_into(x, centers, widths, &mut activations);
+
+    // ties go to the lower index, so the chosen set is deterministic
+    let mut order: Vec<usize> = (0..activations.len()).collect();
+    order.select_nth_unstable_by(k - 1, |&a, &b| {
+        activations[b].total_cmp(&activations[a]).then(a.cmp(&b))
+    });
+    order.truncate(k);
+    order.sort_unstable();
+
+    for ((i_out, v_out), &idx) in indices.iter_mut().zip(values.iter_mut()).zip(&order) {
+        *i_out = idx as i64;
+        *v_out = activations[idx];
+    }
+}
+
 pub fn gaussian(
     x: ArrayView1<f64>,
     centers: ArrayView2<f64>,
