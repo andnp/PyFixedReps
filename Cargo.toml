@@ -11,3 +11,7 @@ crate-type = ["cdylib"]
 [dependencies]
 numpy = "~0.30"
 pyo3 = "~0.30"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
