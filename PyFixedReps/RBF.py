@@ -1,12 +1,23 @@
 import numpy as np
 import numpy.typing as npt
 
-from PyFixedReps._rust import rbf_features, rbf_features_batch
+from PyFixedReps._rust import (
+    rbf_features,
+    rbf_features_batch,
+    rbf_sparse,
+    rbf_sparse_batch,
+)
 from PyFixedReps.BaseRepresentation import BaseRepresentation
 
 
 class RBF(BaseRepresentation):
-    def __init__(self, centers: npt.ArrayLike, width: float | npt.ArrayLike):
+    def __init__(
+        self,
+        centers: npt.ArrayLike,
+        width: float | npt.ArrayLike,
+        *,
+        k_nearest: int | None = None,
+    ):
         centers = np.asarray(centers, dtype=np.float64)
         if centers.ndim != 2 or 0 in centers.shape:
             raise ValueError(f'centers must be a non-empty 2-D array, got shape {centers.shape}')
@@ -20,8 +31,12 @@ class RBF(BaseRepresentation):
         if not np.all(widths > 0):
             raise ValueError(f'width must be positive, got {width}')
 
+        if k_nearest is not None and not 1 <= k_nearest <= centers.shape[0]:
+            raise ValueError(f'k_nearest must be between 1 and {centers.shape[0]}, got {k_nearest}')
+
         self.centers = centers
         self.widths = widths
+        self.k_nearest = k_nearest
 
     def features(self):
         return int(self.centers.shape[0])
@@ -33,5 +48,19 @@ class RBF(BaseRepresentation):
                 return rbf_features(arr, self.centers, self.widths)
             case 2:
                 return rbf_features_batch(arr, self.centers, self.widths)
+            case _:
+                raise ValueError(f'expected a state or a batch of states, got shape {arr.shape}')
+
+    def encode_sparse(self, s: npt.ArrayLike):
+        k = self.k_nearest
+        if k is None:
+            raise ValueError('encode_sparse needs k_nearest to be set')
+
+        arr = np.asarray(s, dtype=np.float64)
+        match arr.ndim:
+            case 1:
+                return rbf_sparse(arr, self.centers, self.widths, k)
+            case 2:
+                return rbf_sparse_batch(arr, self.centers, self.widths, k)
             case _:
                 raise ValueError(f'expected a state or a batch of states, got shape {arr.shape}')
