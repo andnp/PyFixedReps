@@ -7,7 +7,6 @@ __pycache__/
 env/
 dist/
 PyFixedReps_andnp*
-.pdm-python
 .venv/
 target/
 requirements.txt
