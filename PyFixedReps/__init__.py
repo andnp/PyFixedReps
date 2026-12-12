@@ -1,4 +1,5 @@
 # flake8: noqa
+from .AdaptiveTileCoder import AdaptiveTileCoder as AdaptiveTileCoder
 from .BaseRepresentation import BaseRepresentation as BaseRepresentation
 from .Fourier import Fourier as Fourier
 from .Polynomial import Polynomial as Polynomial
