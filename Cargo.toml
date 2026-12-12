@@ -9,5 +9,5 @@ name = "PyFixedReps"
 crate-type = ["cdylib"]
 
 [dependencies]
-numpy = "0.20.0"
-pyo3 = { version = "0.20.3", features = ["extension-module", "generate-import-lib"] }
+numpy = "~0.30"
+pyo3 = "~0.30"
