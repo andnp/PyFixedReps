@@ -1,5 +1,5 @@
 import numpy as np
-from typing import Sequence
+from collections.abc import Sequence
 
 def get_tc_indices(
     dims: int,

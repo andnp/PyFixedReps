@@ -1,11 +1,12 @@
 import numpy as np
 import numpy.typing as npt
 from dataclasses import dataclass
-from typing import Any, Iterable, List, Optional, Sequence, Tuple
+from typing import Any
+from collections.abc import Iterable, Sequence
 from PyFixedReps.BaseRepresentation import BaseRepresentation
 from PyFixedReps._rust import get_tc_indices
 
-Range = Tuple[float, float]
+Range = tuple[float, float]
 RandomState = np.random.RandomState
 
 @dataclass
@@ -16,11 +17,11 @@ class TileCoderConfig:
 
     offset: str = 'cascade'
     scale_output: bool = True
-    input_ranges: Optional[Sequence[Range | None]] = None
+    input_ranges: Sequence[Range | None] | None = None
     bound: str | Sequence[str] = 'clip'
 
 class TileCoder(BaseRepresentation):
-    def __init__(self, config: TileCoderConfig, rng: Optional[RandomState] = None):
+    def __init__(self, config: TileCoderConfig, rng: RandomState | None = None):
         self.rng = rng
         self._c = c = config
 
@@ -78,14 +79,14 @@ def _normalize_tiles(tiles: int | Iterable[int], dims: int) -> np.ndarray:
 
     return np.fromiter(tiles, dtype=np.uint32, count=dims)
 
-def _normalize_bounds(bound_strat: str | Sequence[str], dims: int) -> List[str]:
+def _normalize_bounds(bound_strat: str | Sequence[str], dims: int) -> list[str]:
     if isinstance(bound_strat, str):
         return [bound_strat] * dims
 
     return list(bound_strat)
 
-def _normalize_scalars(sc: Sequence[Tuple[float, float] | None]):
-    out: List[Tuple[float, float]] = []
+def _normalize_scalars(sc: Sequence[tuple[float, float] | None]):
+    out: list[tuple[float, float]] = []
     for r in sc:
         if r is None:
             out.append((0., 1.))

@@ -1,4 +1,5 @@
-from typing import Callable, Iterable, overload, TypeVar
+from typing import overload, TypeVar
+from collections.abc import Callable, Iterable
 T = TypeVar('T')
 
 @overload
