@@ -2,6 +2,7 @@ use numpy::ndarray::Array2;
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyType;
 use rayon::prelude::*;
 
 use crate::plan::{self, Axis, EncodeError, GroupSpec, Plan};
@@ -27,16 +28,22 @@ struct GroupArgs {
     hash_size: Option<u64>,
 }
 
-#[pyclass(frozen)]
+type Reduced<'py> = (Bound<'py, PyType>, (Vec<f64>, Vec<f64>, Py<PyAny>));
+
+#[pyclass(frozen, module = "PyFixedReps._rust")]
 pub struct TileCoderCore {
     plan: Plan,
+    lo: Vec<f64>,
+    hi: Vec<f64>,
+    groups: Py<PyAny>,
 }
 
 #[pymethods]
 impl TileCoderCore {
     #[new]
-    fn new(lo: Vec<f64>, hi: Vec<f64>, groups: Vec<GroupArgs>) -> PyResult<Self> {
-        let specs = groups
+    fn new(lo: Vec<f64>, hi: Vec<f64>, groups: Bound<'_, PyAny>) -> PyResult<Self> {
+        let group_args: Vec<GroupArgs> = groups.extract()?;
+        let specs = group_args
             .into_iter()
             .enumerate()
             .map(|(g, args)| -> PyResult<GroupSpec> {
@@ -80,8 +87,20 @@ impl TileCoderCore {
             })
             .collect::<PyResult<Vec<_>>>()?;
 
-        let plan = Plan::new(lo, hi, specs).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        Ok(Self { plan })
+        let plan = Plan::new(lo.clone(), hi.clone(), specs)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(Self {
+            plan,
+            lo,
+            hi,
+            groups: groups.unbind(),
+        })
+    }
+
+    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<Reduced<'py>> {
+        let this = slf.get();
+        let groups = this.groups.clone_ref(slf.py());
+        Ok((slf.get_type(), (this.lo.clone(), this.hi.clone(), groups)))
     }
 
     fn features(&self) -> u64 {
