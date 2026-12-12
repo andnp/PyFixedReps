@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from PyFixedReps import (
+    IFDD,
     AdaptiveTileCoder,
     Fourier,
     Polynomial,
@@ -289,3 +290,30 @@ def test_benchmark_adaptive_value_batch(benchmark):
 
     benchmark.group = 'atc-value-batch-n10000-d2-tiles256'
     benchmark(coder.value, states)
+
+
+def grown_ifdd(conjunctions: int) -> IFDD:
+    ifdd = IFDD(TileCoder(8, singletons(range(8), tiles=8, tilings=4)), threshold=0.0)
+    base = ifdd.features()
+    rng = np.random.default_rng(0)
+    while ifdd.features() - base < conjunctions:
+        ifdd.discover(rng.random(8), 1.0)
+    return ifdd
+
+
+@pytest.mark.parametrize('conjunctions', [0, 500])
+def test_benchmark_ifdd_encode(benchmark, conjunctions: int):
+    ifdd = grown_ifdd(conjunctions)
+    x = np.random.default_rng(1).random(8)
+
+    benchmark.group = f'ifdd-encode-d8-t4-c{conjunctions}'
+    benchmark(ifdd.encode, x)
+
+
+@pytest.mark.parametrize('conjunctions', [0, 500])
+def test_benchmark_ifdd_discover(benchmark, conjunctions: int):
+    ifdd = grown_ifdd(conjunctions)
+    x = np.random.default_rng(1).random(8)
+
+    benchmark.group = f'ifdd-discover-d8-t4-c{conjunctions}'
+    benchmark(ifdd.discover, x, 0.0)
