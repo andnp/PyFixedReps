@@ -1,4 +1,7 @@
-use numpy::{Ix1, ndarray::{Array1, s, ArrayView2, ArrayView1}};
+use numpy::{
+    Ix1,
+    ndarray::{Array1, ArrayView1, ArrayView2, s},
+};
 
 use crate::BoundStrat;
 
@@ -11,10 +14,15 @@ fn get_axis_cell(x: f64, tiles: u32, bound_strat: &BoundStrat) -> u32 {
         BoundStrat::Clip => i.clamp(0, tiles - 1),
         BoundStrat::Wrap => i % (tiles - 1),
     }
-
 }
 
-fn get_tiling_index(dims: u32, tiles_per_tiling: u32, tiles_per_dim: &ArrayView1<u32>, bound_strats: &Vec<BoundStrat>, pos: &Array1<f64>) -> u32 {
+fn get_tiling_index(
+    dims: u32,
+    tiles_per_tiling: u32,
+    tiles_per_dim: &ArrayView1<u32>,
+    bound_strats: &Vec<BoundStrat>,
+    pos: &Array1<f64>,
+) -> u32 {
     let mut ind = 0;
     let mut already_seen: u32 = 1;
 
@@ -32,7 +40,14 @@ fn get_tiling_index(dims: u32, tiles_per_tiling: u32, tiles_per_dim: &ArrayView1
     ind % tiles_per_tiling
 }
 
-pub fn get_tc_indices(dims: u32, tiles: &ArrayView1<u32>, tilings: u32, offsets: &ArrayView2<f64>, bound_strats: &Vec<BoundStrat>, pos: &Array1<f64>) -> Array1<u32> {
+pub fn get_tc_indices(
+    dims: u32,
+    tiles: &ArrayView1<u32>,
+    tilings: u32,
+    offsets: &ArrayView2<f64>,
+    bound_strats: &Vec<BoundStrat>,
+    pos: &Array1<f64>,
+) -> Array1<u32> {
     let tiles_per_tiling = tiles.product();
     let mut index = Array1::zeros(tilings as usize);
 

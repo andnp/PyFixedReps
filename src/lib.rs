@@ -1,6 +1,6 @@
 use std::str::FromStr;
 
-use numpy::ndarray::{ArrayView1, ArrayView2, Array1, Zip};
+use numpy::ndarray::{Array1, ArrayView1, ArrayView2, Zip};
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::prelude::*;
 
@@ -61,7 +61,8 @@ fn get_tc_indices<'py>(
         .collect();
 
     let pos = apply_bounds(pos, bounds);
-    let res = py.detach(|| tc::get_tc_indices(dims, &tiles, tilings, &offsets, &bound_strats, &pos));
+    let res =
+        py.detach(|| tc::get_tc_indices(dims, &tiles, tilings, &offsets, &bound_strats, &pos));
     res.into_pyarray(py)
 }
 
