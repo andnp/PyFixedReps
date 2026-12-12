@@ -3,11 +3,24 @@ import pickle
 import numpy as np
 import pytest
 
-from PyFixedReps import IFDD, TileCoder, grow, singletons, sparse_add, sparse_dot
+from PyFixedReps import IFDD, TileCoder, singletons, sparse_add, sparse_dot
 
 
 def base_coder() -> TileCoder:
     return TileCoder(2, singletons(range(2), tiles=2, tilings=1), input_ranges=[(0, 1), (0, 1)])
+
+
+def base_ifdd() -> IFDD:
+    return IFDD(base_coder(), threshold=0.0)
+
+
+def ifdd_with_features(count: int) -> IFDD:
+    """Discovers conjunctions from fixed-seed states until the representation has count features."""
+    ifdd = base_ifdd()
+    rng = np.random.default_rng(0)
+    while ifdd.features() < count:
+        ifdd.discover(rng.random(2), 1.0)
+    return ifdd
 
 
 def xor_target(x: np.ndarray) -> float:
@@ -25,7 +38,7 @@ def train_xor(steps: int, seed: int, threshold: float = 0.5) -> tuple[IFDD, np.n
         sparse_add(w, idx, 0.1 * delta)
         added = ifdd.discover(x, delta)
         if len(added):
-            w = grow(w, added)
+            w = ifdd.grow(w, added)
     return ifdd, w
 
 
@@ -43,13 +56,13 @@ class TestXor:
 class TestGrow:
     def test_a_state_keeps_its_value_when_the_feature_that_discovery_added_is_grown(self):
         """A new feature starts at the sum of its parents, so the value at the state that triggered it does not change."""
-        ifdd = IFDD(base_coder(), threshold=0.0)
+        ifdd = base_ifdd()
         w = np.array([0.3, -0.7, 1.1, 0.4])
         x = np.array([0.1, 0.9])
         before = sparse_dot(w, ifdd.encode(x))
 
         added = ifdd.discover(x, 1.0)
-        w = grow(w, added)
+        w = ifdd.grow(w, added)
         after = sparse_dot(w, ifdd.encode(x))
 
         assert len(added) == 1
@@ -59,7 +72,7 @@ class TestGrow:
         """Each action column gets its own parent sum, so the grown rows match the per-action parent values."""
         w = np.array([[1.0, 10.0], [2.0, 20.0], [3.0, 30.0], [4.0, 40.0]])
 
-        grown = grow(w, [[4, 0, 2]])
+        grown = ifdd_with_features(5).grow(w, [[4, 0, 2]])
 
         assert grown.shape == (5, 2)
         assert np.array_equal(grown[4], [4.0, 40.0])
@@ -69,36 +82,42 @@ class TestGrow:
         """Rows are appended in order, so a later row may name an earlier new feature as a parent."""
         w = np.array([1.0, 2.0, 3.0, 4.0])
 
-        grown = grow(w, [[4, 0, 2], [5, 4, 1]])
+        grown = ifdd_with_features(6).grow(w, [[4, 0, 2], [5, 4, 1]])
 
         assert np.array_equal(grown, [1.0, 2.0, 3.0, 4.0, 4.0, 6.0])
 
     def test_empty_added_returns_the_weights_unchanged(self):
         """No discoveries means no new rows, for both empty list and empty array inputs."""
-        w = np.array([1.0, 2.0])
+        w = np.array([1.0, 2.0, 3.0, 4.0])
+        ifdd = base_ifdd()
 
-        assert np.array_equal(grow(w, []), w)
-        assert np.array_equal(grow(w, np.empty((0, 3), dtype=np.int64)), w)
+        assert np.array_equal(ifdd.grow(w, []), w)
+        assert np.array_equal(ifdd.grow(w, np.empty((0, 3), dtype=np.int64)), w)
 
     def test_rejects_a_new_index_that_is_not_the_next_feature(self):
         """Each new feature id must equal the current weight count, so rows cannot skip or overwrite indices."""
         with pytest.raises(ValueError):
-            grow(np.array([1.0, 2.0, 3.0, 4.0]), [[5, 0, 1]])
+            base_ifdd().grow(np.array([1.0, 2.0, 3.0, 4.0]), [[5, 0, 1]])
 
     def test_rejects_a_parent_that_does_not_exist_yet(self):
         """Parents must already be weights, so a row cannot name the feature it is creating."""
         with pytest.raises(ValueError):
-            grow(np.array([1.0, 2.0, 3.0, 4.0]), [[4, 0, 4]])
+            base_ifdd().grow(np.array([1.0, 2.0, 3.0, 4.0]), [[4, 0, 4]])
+
+    def test_rejects_growth_that_does_not_match_the_feature_count(self):
+        """Grown weights must have one entry per feature the IFDD reports, so a row it never discovered is rejected."""
+        with pytest.raises(ValueError):
+            base_ifdd().grow(np.array([1.0, 2.0, 3.0, 4.0]), [[4, 0, 1]])
 
     def test_rejects_added_rows_that_are_not_triples(self):
         """Each row is [new, parent_g, parent_h]."""
         with pytest.raises(ValueError):
-            grow(np.array([1.0, 2.0, 3.0, 4.0]), [[4, 0]])
+            base_ifdd().grow(np.array([1.0, 2.0, 3.0, 4.0]), [[4, 0]])
 
     def test_rejects_weights_that_are_not_1d_or_2d(self):
         """Only per-feature or per-feature-per-action weights can grow."""
         with pytest.raises(ValueError):
-            grow(np.zeros((4, 2, 2)), [[4, 0, 1]])
+            base_ifdd().grow(np.zeros((4, 2, 2)), [[4, 0, 1]])
 
 
 class TestBatchEncode:
