@@ -9,6 +9,9 @@ pub enum AtcError {
     ZeroTiles { dim: usize },
     TooManyTiles,
     MaxTilesBelowInitial { max: usize, initial: usize },
+    NoActions,
+    SuccessorsLength { expected: usize, got: usize },
+    UnknownCriterion { name: String },
 }
 
 impl fmt::Display for AtcError {
@@ -25,6 +28,16 @@ impl fmt::Display for AtcError {
             Self::MaxTilesBelowInitial { max, initial } => {
                 write!(f, "max_tiles {max} is below the {initial} initial tiles")
             }
+            Self::NoActions => write!(f, "rewards must have at least one action"),
+            Self::SuccessorsLength { expected, got } => {
+                write!(f, "successors must have {expected} values, got {got}")
+            }
+            Self::UnknownCriterion { name } => {
+                write!(
+                    f,
+                    "unknown criterion '{name}'; expected 'value' or 'policy'"
+                )
+            }
         }
     }
 }
@@ -34,6 +47,19 @@ impl std::error::Error for AtcError {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Criterion {
     Value,
+    Policy,
+}
+
+impl Criterion {
+    pub fn parse(name: &str) -> Result<Self, AtcError> {
+        match name {
+            "value" => Ok(Self::Value),
+            "policy" => Ok(Self::Policy),
+            _ => Err(AtcError::UnknownCriterion {
+                name: name.to_string(),
+            }),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -51,6 +77,7 @@ struct Leaf {
     node: usize,
     weight: f64,
     sub: Vec<[f64; 2]>,
+    counts: Vec<u64>,
     lowest: f64,
     lo: Vec<f64>,
     hi: Vec<f64>,
@@ -62,6 +89,7 @@ impl Leaf {
             node,
             weight,
             sub: vec![[0.0; 2]; lo.len()],
+            counts: vec![0; lo.len()],
             lowest: f64::INFINITY,
             lo,
             hi,
@@ -88,6 +116,16 @@ fn check_finite(value: f64, what: &'static str) -> Result<(), AtcError> {
     } else {
         Err(AtcError::NonFinite { what })
     }
+}
+
+fn argmax(values: impl IntoIterator<Item = f64>) -> usize {
+    let mut best = (0, f64::NEG_INFINITY);
+    for (i, v) in values.into_iter().enumerate() {
+        if v > best.1 {
+            best = (i, v);
+        }
+    }
+    best.0
 }
 
 fn cell_coords(mut cell: usize, tiles: &[u32]) -> Vec<usize> {
@@ -296,6 +334,63 @@ impl AdaptiveTree {
         usize::from(u[dim] >= mid)
     }
 
+    pub fn observe_policy(
+        &mut self,
+        successors: &[f64],
+        rewards: &[f64],
+        gamma: f64,
+    ) -> Result<(), AtcError> {
+        let actions = rewards.len();
+        let dims = self.dims();
+        if actions == 0 {
+            return Err(AtcError::NoActions);
+        }
+        if successors.len() != actions * dims {
+            return Err(AtcError::SuccessorsLength {
+                expected: actions * dims,
+                got: successors.len(),
+            });
+        }
+        check_finite(gamma, "gamma")?;
+        for &reward in rewards {
+            check_finite(reward, "reward")?;
+        }
+
+        let units: Vec<Vec<f64>> = successors
+            .chunks(dims)
+            .map(|s| self.unit(s))
+            .collect::<Result<_, _>>()?;
+        let leaves: Vec<usize> = units.iter().map(|u| self.leaf_of_unit(u)).collect();
+        let q: Vec<f64> = rewards
+            .iter()
+            .zip(&leaves)
+            .map(|(&r, &id)| r + gamma * self.leaves[id].weight)
+            .collect();
+        let best = argmax(q.iter().copied());
+
+        let mut bumps = Vec::new();
+        for (a, ((unit, &id), &reward)) in units.iter().zip(&leaves).zip(rewards).enumerate() {
+            let leaf = &self.leaves[id];
+            for (dim, sub) in leaf.sub.iter().enumerate() {
+                let half = self.half(leaf, unit, dim);
+                let alternative = q.iter().enumerate().map(|(i, &v)| {
+                    if i == a {
+                        reward + gamma * sub[half]
+                    } else {
+                        v
+                    }
+                });
+                if argmax(alternative) != best {
+                    bumps.push((id, dim));
+                }
+            }
+        }
+        for (id, dim) in bumps {
+            self.leaves[id].counts[dim] += 1;
+        }
+        Ok(())
+    }
+
     fn split(&mut self) -> bool {
         if self.max_tiles.is_some_and(|max| self.leaves.len() >= max) {
             return false;
@@ -307,6 +402,7 @@ impl AdaptiveTree {
             for (dim, sub) in leaf.sub.iter().enumerate() {
                 let score = match self.criterion {
                     Criterion::Value => (sub[1] - sub[0]).abs(),
+                    Criterion::Policy => leaf.counts[dim] as f64,
                 };
                 if score > best_score {
                     best_score = score;

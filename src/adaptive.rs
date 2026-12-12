@@ -55,15 +55,18 @@ pub struct AdaptiveTileCoderCore {
 #[pymethods]
 impl AdaptiveTileCoderCore {
     #[new]
-    #[pyo3(signature = (lo, hi, initial_tiles, patience, max_tiles=None))]
+    #[pyo3(signature = (lo, hi, initial_tiles, patience, criterion, max_tiles=None))]
     fn new(
         lo: Vec<f64>,
         hi: Vec<f64>,
         initial_tiles: Vec<u32>,
         patience: u64,
+        criterion: &str,
         max_tiles: Option<usize>,
     ) -> PyResult<Self> {
-        let tree = AdaptiveTree::new(lo, hi, initial_tiles, patience, Criterion::Value, max_tiles)
+        let criterion =
+            Criterion::parse(criterion).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let tree = AdaptiveTree::new(lo, hi, initial_tiles, patience, criterion, max_tiles)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok(Self { tree })
     }
@@ -103,6 +106,26 @@ impl AdaptiveTileCoderCore {
     fn update(&mut self, x: PyReadonlyArray1<'_, f64>, target: f64, alpha: f64) -> PyResult<bool> {
         self.tree
             .update(&row(&x), target, alpha)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    fn observe_policy(
+        &mut self,
+        successors: PyReadonlyArray2<'_, f64>,
+        rewards: PyReadonlyArray1<'_, f64>,
+        gamma: f64,
+    ) -> PyResult<()> {
+        let view = successors.as_array();
+        let dims = self.tree.dims();
+        if view.ncols() != dims {
+            return Err(PyValueError::new_err(format!(
+                "expected {dims} columns, got {}",
+                view.ncols()
+            )));
+        }
+        let flat: Vec<f64> = view.iter().copied().collect();
+        self.tree
+            .observe_policy(&flat, &row(&rewards), gamma)
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
