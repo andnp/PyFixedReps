@@ -12,6 +12,7 @@ pub enum AtcError {
     NoActions,
     SuccessorsLength { expected: usize, got: usize },
     UnknownCriterion { name: String },
+    InvalidState(&'static str),
 }
 
 impl fmt::Display for AtcError {
@@ -38,6 +39,7 @@ impl fmt::Display for AtcError {
                     "unknown criterion '{name}'; expected 'value' or 'policy'"
                 )
             }
+            Self::InvalidState(reason) => write!(f, "invalid adaptive tile state: {reason}"),
         }
     }
 }
@@ -51,6 +53,13 @@ pub enum Criterion {
 }
 
 impl Criterion {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Value => "value",
+            Self::Policy => "policy",
+        }
+    }
+
     pub fn parse(name: &str) -> Result<Self, AtcError> {
         match name {
             "value" => Ok(Self::Value),
@@ -95,6 +104,22 @@ impl Leaf {
             hi,
         }
     }
+}
+
+pub type NodeState = (u8, usize, usize, usize, f64);
+pub type LeafState = (usize, f64, Vec<[f64; 2]>, Vec<u64>, f64, Vec<f64>, Vec<f64>);
+
+pub struct AtcState {
+    pub lo: Vec<f64>,
+    pub inv_span: Vec<f64>,
+    pub grid: Vec<u32>,
+    pub roots: Vec<usize>,
+    pub nodes: Vec<NodeState>,
+    pub leaves: Vec<LeafState>,
+    pub patience: u64,
+    pub plateau: u64,
+    pub criterion: Criterion,
+    pub max_tiles: Option<usize>,
 }
 
 pub struct AdaptiveTree {
@@ -232,6 +257,131 @@ impl AdaptiveTree {
 
     pub fn dims(&self) -> usize {
         self.lo.len()
+    }
+
+    pub fn to_state(&self) -> AtcState {
+        let nodes = self
+            .nodes
+            .iter()
+            .map(|node| match *node {
+                Node::Leaf(id) => (0, id, 0, 0, 0.0),
+                Node::Split {
+                    dim,
+                    mid,
+                    lower,
+                    upper,
+                } => (1, dim, lower, upper, mid),
+            })
+            .collect();
+        let leaves = self
+            .leaves
+            .iter()
+            .map(|leaf| {
+                (
+                    leaf.node,
+                    leaf.weight,
+                    leaf.sub.clone(),
+                    leaf.counts.clone(),
+                    leaf.lowest,
+                    leaf.lo.clone(),
+                    leaf.hi.clone(),
+                )
+            })
+            .collect();
+        AtcState {
+            lo: self.lo.clone(),
+            inv_span: self.inv_span.clone(),
+            grid: self.grid.clone(),
+            roots: self.roots.clone(),
+            nodes,
+            leaves,
+            patience: self.patience,
+            plateau: self.plateau,
+            criterion: self.criterion,
+            max_tiles: self.max_tiles,
+        }
+    }
+
+    pub fn from_state(state: AtcState) -> Result<Self, AtcError> {
+        let dims = state.lo.len();
+        if dims == 0 {
+            return Err(AtcError::NoDims);
+        }
+        for got in [state.inv_span.len(), state.grid.len()] {
+            if got != dims {
+                return Err(AtcError::DimMismatch {
+                    expected: dims,
+                    got,
+                });
+            }
+        }
+        if let Some(dim) = state.grid.iter().position(|&t| t == 0) {
+            return Err(AtcError::ZeroTiles { dim });
+        }
+        let cells = state
+            .grid
+            .iter()
+            .try_fold(1usize, |acc, &t| acc.checked_mul(t as usize))
+            .ok_or(AtcError::TooManyTiles)?;
+        let node_count = state.nodes.len();
+        let leaf_count = state.leaves.len();
+        if state.roots.len() != cells || state.roots.iter().any(|&r| r >= node_count) {
+            return Err(AtcError::InvalidState("roots do not match the grid"));
+        }
+
+        let nodes = state
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(index, &(kind, a, b, c, mid))| match kind {
+                0 if a < leaf_count => Ok(Node::Leaf(a)),
+                1 if a < dims && b > index && c > index && b < node_count && c < node_count => {
+                    Ok(Node::Split {
+                        dim: a,
+                        mid,
+                        lower: b,
+                        upper: c,
+                    })
+                }
+                _ => Err(AtcError::InvalidState("node is out of range")),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let leaves = state
+            .leaves
+            .into_iter()
+            .enumerate()
+            .map(|(id, (node, weight, sub, counts, lowest, lo, hi))| {
+                let fits = [sub.len(), counts.len(), lo.len(), hi.len()]
+                    .iter()
+                    .all(|&len| len == dims);
+                if !fits || !matches!(nodes.get(node), Some(Node::Leaf(n)) if *n == id) {
+                    return Err(AtcError::InvalidState("leaf does not match its node"));
+                }
+                Ok(Leaf {
+                    node,
+                    weight,
+                    sub,
+                    counts,
+                    lowest,
+                    lo,
+                    hi,
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+
+        Ok(Self {
+            lo: state.lo,
+            inv_span: state.inv_span,
+            grid: state.grid,
+            roots: state.roots,
+            nodes,
+            leaves,
+            patience: state.patience,
+            plateau: state.plateau,
+            criterion: state.criterion,
+            max_tiles: state.max_tiles,
+        })
     }
 
     pub fn tiles(&self) -> usize {
@@ -774,6 +924,61 @@ mod tests {
                 Err(AtcError::UnknownCriterion {
                     name: "Value".to_string()
                 })
+            );
+        }
+    }
+
+    mod pickling {
+        use super::*;
+
+        fn grown() -> AdaptiveTree {
+            let mut t = unit_line(2, 5);
+            for i in 0..3000 {
+                let x = (i as f64 * 0.37).fract();
+                let target = if x < 0.3 { 0.0 } else { 1.0 };
+                update(&mut t, &[x], target, 0.1);
+            }
+            t
+        }
+
+        #[test]
+        fn restored_tree_matches_the_original_and_keeps_learning_identically() {
+            let mut original = grown();
+            assert!(original.tiles() > 2);
+            let mut restored = AdaptiveTree::from_state(original.to_state()).expect("valid state");
+
+            assert_eq!(restored.tiles(), original.tiles());
+            assert_eq!(restored.bounds(), original.bounds());
+            for i in 0..50 {
+                let x = [i as f64 / 49.0];
+                assert_eq!(restored.leaf(&x), original.leaf(&x));
+                assert_eq!(value(&restored, &x), value(&original, &x));
+            }
+
+            for i in 0..300 {
+                let x = [(i as f64 * 0.61).fract()];
+                let target = if x[0] < 0.6 { 0.2 } else { 0.9 };
+                assert_eq!(
+                    update(&mut restored, &x, target, 0.1),
+                    update(&mut original, &x, target, 0.1)
+                );
+            }
+            assert_eq!(restored.bounds(), original.bounds());
+        }
+
+        #[test]
+        fn rejects_a_child_index_outside_the_node_arena() {
+            let mut state = grown().to_state();
+            let split = state
+                .nodes
+                .iter()
+                .position(|node| node.0 == 1)
+                .expect("the grown tree has a split");
+            state.nodes[split].2 = state.nodes.len();
+
+            assert_eq!(
+                AdaptiveTree::from_state(state).err(),
+                Some(AtcError::InvalidState("node is out of range"))
             );
         }
     }
