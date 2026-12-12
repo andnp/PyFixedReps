@@ -227,6 +227,53 @@ class TestDiscrete:
             TileCoder(2, [Tiling(dims=[0, 1], tiles=2)], discrete={1: 0})
 
 
+class TestHashing:
+    def test_hashed_indices_stay_inside_their_group_block(self):
+        """Every hashed index lands in its group's [base, base + hash_size) block after the exact group before it."""
+        tc = TileCoder(
+            3,
+            [Tiling(dims=[0], tiles=2), Tiling(dims=[0, 1, 2], tiles=10, tilings=3, hash_size=5)],
+        )
+        states = np.random.default_rng(0).random((200, 3))
+
+        for x in states:
+            indices = tc.encode(x)
+            assert indices.shape == (4,)
+            assert 0 <= indices[0] < 2
+            assert np.all((indices[1:] >= 2) & (indices[1:] < 2 + 5))
+
+    def test_hashed_encoding_is_deterministic_across_coders(self):
+        """The same state gives the same hashed indices from independently built coders."""
+        groups = [Tiling(dims=[0, 1], tiles=8, tilings=4, hash_size=64)]
+        a = TileCoder(2, groups)
+        b = TileCoder(2, groups)
+
+        for x in ([0.1, 0.9], [0.5, 0.5], [0.33, 0.71]):
+            assert list(a.encode(x)) == list(b.encode(x))
+
+    def test_features_sum_hashed_and_exact_group_sizes(self):
+        """features() adds each hashed group's hash_size and each exact group's tilings times cells."""
+        tc = TileCoder(
+            2,
+            [Tiling(dims=[0, 1], tiles=3, tilings=2, hash_size=5), Tiling(dims=[0], tiles=4, tilings=3)],
+        )
+
+        assert tc.features() == 5 + 3 * 4
+        assert tc.active() == 2 + 3
+
+    def test_full_group_over_thirty_dims_is_only_constructible_when_hashed(self):
+        """A 100-tile cross of 30 dims overflows an exact index space, so only the hashed form is accepted."""
+        with pytest.raises(ValueError):
+            TileCoder(30, [Tiling(dims=range(30), tiles=100)])
+
+        tc = TileCoder(30, [Tiling(dims=range(30), tiles=100, hash_size=1000)])
+
+        assert tc.features() == 1000
+        indices = tc.encode(np.full(30, 0.5))
+        assert indices.shape == (1,)
+        assert 0 <= indices[0] < 1000
+
+
 class TestValidation:
     def test_empty_tiling_list_is_rejected(self):
         """A coder with no tilings has nothing to encode and is refused up front."""
