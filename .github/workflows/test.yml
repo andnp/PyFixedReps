@@ -6,37 +6,65 @@ on:
   pull_request:
     branches: [ main ]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
-  build:
+  rust:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        components: rustfmt, clippy
+
+    - uses: Swatinem/rust-cache@v2
+
+    - uses: actions/setup-python@v7
+      with:
+        python-version: "3.14"
+
+    - run: cargo fmt --check
+
+    - run: cargo clippy --all-targets -- -D warnings
+
+    - name: Rust tests
+      env:
+        PYO3_PYTHON: python
+        LD_LIBRARY_PATH: ${{ env.pythonLocation }}/lib
+      run: cargo test
+
+  python:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.13", "3.14", "3.15"]
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
+    - uses: Swatinem/rust-cache@v2
+
+    - uses: astral-sh/setup-uv@v10.4.2
       with:
         python-version: ${{ matrix.python-version }}
-
-    - name: Install uv
-      uses: astral-sh/setup-uv@v3
+        enable-cache: true
 
     - name: Install dependencies
       run: uv sync --locked
 
-    - run: echo "$PWD/.venv/bin" >> $GITHUB_PATH
+    - run: uv run --locked ruff check .
 
-    - uses: astral-sh/ruff-action@v1
+    - run: uv run --locked pyright
 
-    # type checking
-    - uses: jakebailey/pyright-action@v2
-      with:
-        pylance-version: latest-release
-
-    - run: uv run pyrefly check
+    - run: uv run --locked pyrefly check
 
     - name: Test
-      run: uv run pytest
+      run: uv run --locked pytest
