@@ -6,6 +6,7 @@ from typing import Literal, TypedDict, Unpack
 import numpy as np
 import numpy.typing as npt
 
+from PyFixedReps._ranges import parse_ranges
 from PyFixedReps._rust import TileCoderCore
 from PyFixedReps.BaseRepresentation import BaseRepresentation
 
@@ -84,10 +85,10 @@ class TileCoder(BaseRepresentation):
                 raise ValueError(f'discrete dim {dim} needs a cardinality of at least 1')
 
         rng = np.random.default_rng(seed)
-        lo, hi = _ranges(dims, input_ranges)
+        lo, hi = parse_ranges(dims, input_ranges)
         groups = [_group(tiling, rng, discrete) for tiling in tilings]
 
-        self._core = TileCoderCore(lo, hi, groups)
+        self._core = TileCoderCore(lo.tolist(), hi.tolist(), groups)
         self._scale_output = scale_output
 
     def features(self):
@@ -122,17 +123,6 @@ class TileCoder(BaseRepresentation):
         np.add.at(rows, (np.arange(rows.shape[0])[:, None], cols), self.value())
 
         return dense
-
-
-def _ranges(dims: int, input_ranges: Sequence[tuple[float, float] | None] | None):
-    if input_ranges is None:
-        return [0.0] * dims, [1.0] * dims
-
-    if len(input_ranges) != dims:
-        raise ValueError(f'input_ranges has {len(input_ranges)} entries for {dims} dims')
-
-    ranges = [(0.0, 1.0) if r is None else r for r in input_ranges]
-    return [lo for lo, _ in ranges], [hi for _, hi in ranges]
 
 
 def _group(tiling: Tiling, rng: np.random.Generator, discrete: Mapping[int, int]):
