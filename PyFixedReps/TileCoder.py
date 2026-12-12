@@ -72,7 +72,6 @@ class TileCoder(BaseRepresentation):
         input_ranges: Sequence[tuple[float, float] | None] | None = None,
         discrete: Mapping[int, int] | None = None,
         seed: int | None = None,
-        scale_output: bool = True,
     ):
         if len(tilings) == 0:
             raise ValueError('TileCoder needs at least one Tiling')
@@ -89,19 +88,12 @@ class TileCoder(BaseRepresentation):
         groups = [_group(tiling, rng, discrete) for tiling in tilings]
 
         self._core = TileCoderCore(lo.tolist(), hi.tolist(), groups)
-        self._scale_output = scale_output
 
     def features(self):
         return self._core.features()
 
     def active(self):
         return self._core.active()
-
-    def value(self):
-        if self._scale_output:
-            return 1.0 / self.active()
-
-        return 1.0
 
     def encode(self, s: npt.ArrayLike):
         arr = np.asarray(s, dtype=np.float64)
@@ -120,7 +112,7 @@ class TileCoder(BaseRepresentation):
         # hashed tilings can collide within a state; each colliding tiling still contributes
         rows = dense.reshape(-1, self.features())
         cols = indices.reshape(rows.shape[0], indices.shape[-1])
-        np.add.at(rows, (np.arange(rows.shape[0])[:, None], cols), self.value())
+        np.add.at(rows, (np.arange(rows.shape[0])[:, None], cols), 1.0)
 
         return dense
 

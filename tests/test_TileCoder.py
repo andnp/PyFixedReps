@@ -136,30 +136,17 @@ class TestGroups:
 
 
 class TestDenseOutput:
-    def test_encode_dense_places_scaled_values_at_active_indices(self):
-        """encode_dense puts 1 / tilings at each active index and zero elsewhere."""
+    def test_encode_dense_places_one_at_each_active_index(self):
+        """encode_dense puts 1.0 at each active index, whatever the number of tilings."""
         tc = TileCoder(1, [Tiling(dims=[0], tiles=2, tilings=2)])
 
         dense = tc.encode_dense([0.3])
 
         assert dense.shape == (4,)
-        assert np.allclose(dense, [0.5, 0.0, 0.0, 0.5])
-
-    def test_scale_output_off_uses_unit_values(self):
-        """With scale_output off, active entries are 1.0 regardless of the number of tilings."""
-        tc = TileCoder(1, [Tiling(dims=[0], tiles=2, tilings=2)], scale_output=False)
-
-        assert tc.value() == 1.0
-        assert np.allclose(tc.encode_dense([0.3]), [1.0, 0.0, 0.0, 1.0])
-
-    def test_value_is_inverse_of_active_when_scaled(self):
-        """With scale_output on, value() is 1 / active() so each encoding sums to one."""
-        tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=3, tilings=4)])
-
-        assert tc.value() == 0.25
+        assert np.array_equal(dense, [1.0, 0.0, 0.0, 1.0])
 
     def test_encode_dense_matches_encode(self):
-        """Dense output is nonzero exactly at the sparse indices and carries value() there."""
+        """Dense output is nonzero exactly at the sparse indices, where it is 1.0."""
         tc = TileCoder(2, [Tiling(dims=[0, 1], tiles=3, tilings=2), Tiling(dims=[1], tiles=5)])
         x = [0.42, 0.87]
 
@@ -168,7 +155,7 @@ class TestDenseOutput:
 
         assert dense.shape == (tc.features(),)
         assert set(np.flatnonzero(dense)) == set(indices.tolist())
-        assert np.allclose(dense[indices], tc.value())
+        assert np.array_equal(dense[indices], np.ones(indices.shape))
 
 
 class TestInputRanges:
@@ -324,11 +311,11 @@ class TestBatch:
         assert np.allclose(batch, np.stack([tc.encode_dense(x) for x in states]))
 
     def test_encode_dense_accumulates_hash_collisions(self):
-        """Tilings hashed into the same slot each add their value, single or batched.
+        """Tilings hashed into the same slot each add 1.0, single or batched.
 
-        With one slot every tiling collides, so the slot holds the full active mass.
+        With one slot every tiling collides, so the slot holds the full active count.
         """
-        tc = TileCoder(1, [Tiling(dims=[0], tiles=4, tilings=3, hash_size=1)], scale_output=False)
+        tc = TileCoder(1, [Tiling(dims=[0], tiles=4, tilings=3, hash_size=1)])
 
         assert np.allclose(tc.encode_dense([0.5]), [3.0])
         assert np.allclose(tc.encode_dense([[0.1], [0.9]]), [[3.0], [3.0]])

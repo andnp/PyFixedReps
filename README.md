@@ -41,16 +41,15 @@ s_next = np.array([-1.0, 0.02])
 idx = tc.encode(s)
 idx_next = tc.encode(s_next)
 
-scale = np.full(idx.shape, tc.value())
-v = sparse_dot(w, idx, scale)
-v_next = sparse_dot(w, idx_next, np.full(idx_next.shape, tc.value()))
+v = sparse_dot(w, idx)
+v_next = sparse_dot(w, idx_next)
 
 reward = -1.0
 delta = reward + gamma * v_next - v
-sparse_add(w, idx, alpha * delta, scale)
+sparse_add(w, idx, alpha * delta / tc.active())
 ```
 
-`values` gives the weight of each active feature, one per index. `sparse_dot` and `sparse_add` multiply by it, so `sparse_dot(w, idx, values)` equals `tc.encode_dense(s) @ w` when `values` is `tc.value()` for every index. Omit `values` to weight every feature by 1. `sparse_add` accumulates duplicate indices, which occur with hashed tilings.
+Each active feature has weight 1, so `sparse_dot(w, idx)` equals `tc.encode_dense(s) @ w`. Dividing the step size by `active()` makes one update move the estimate by `alpha * delta`. `sparse_add` accumulates duplicate indices, which occur with hashed tilings.
 
 States can be batched. A `(N, dims)` input gives `(N, active)` indices, or `(N, features)` dense vectors from `encode_dense`:
 
@@ -61,7 +60,7 @@ print(tc.encode(states).shape, tc.encode_dense(states).shape)  # (2, 12) (2, 128
 
 ## Tile coder
 
-`TileCoder(dims, tilings, *, input_ranges, discrete, seed, scale_output)` takes a list of `Tiling` groups. Each group crosses some input dims with a number of tiles per dim, and contributes `tilings` active tiles per state.
+`TileCoder(dims, tilings, *, input_ranges, discrete, seed)` takes a list of `Tiling` groups. Each group crosses some input dims with a number of tiles per dim, and contributes `tilings` active tiles per state.
 
 ```python
 import numpy as np
@@ -87,7 +86,6 @@ Options:
 - `input_ranges`: `(min, max)` per dim. Values are scaled to `[0, 1]` before tiling. `None` entries default to `(0, 1)`.
 - `discrete`: maps a dim to its cardinality. Discrete dims must be integers in `[0, m)`. They take no offset and no scaling, and their `tiles` value is ignored.
 - `seed`: seeds random offsets.
-- `scale_output`: when true (default), `value()` is `1 / active()`.
 
 Hashed groups and discrete dims:
 
@@ -267,11 +265,10 @@ traces = SparseTraces(tc.features(), kind='replacing')
 
 s, s_next = np.array([0.2, 0.7]), np.array([0.3, 0.6])
 idx, idx_next = tc.encode(s), tc.encode(s_next)
-scale = np.full(idx.shape, tc.value())
-delta = 1.0 + gamma * sparse_dot(w, idx_next, np.full(idx_next.shape, tc.value())) - sparse_dot(w, idx, scale)
+delta = 1.0 + gamma * sparse_dot(w, idx_next) - sparse_dot(w, idx)
 
 traces.decay(gamma * lam)
-traces.add(idx, scale)
+traces.add(idx)
 traces.apply(w, alpha * delta)
 ```
 
@@ -314,7 +311,7 @@ fig.savefig('representations.png')
 | `TileCoderConfig.offset`, default `'cascade'` | `Tiling(offset=...)`, default `'asymmetric'`. Pass `offset='cascade'` to keep the old offsets |
 | `TileCoderConfig.bound` | `Tiling(bound=...)` |
 | `TileCoderConfig.input_ranges` | `TileCoder(..., input_ranges=...)` |
-| `TileCoderConfig.scale_output` | `TileCoder(..., scale_output=...)` |
+| `TileCoderConfig.scale_output` | removed. Divide the step size by `tc.active()` |
 | `TileCoder(config, rng)` with a `RandomState` | `TileCoder(..., seed=...)` |
 | `encode(s)` returns a dense vector | `encode(s)` returns active indices (`int64`). Use `encode_dense(s)` for the dense vector |
 | `get_indices(s)` | `encode(s)` |

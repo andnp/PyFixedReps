@@ -199,7 +199,6 @@ class TestTDLambdaEpisode:
         gamma, lam, alpha = 0.9, 0.8, 0.1
         tc = TileCoder(2, [Tiling(dims=range(2), tiles=4, tilings=3)])
         features = tc.features()
-        scale = tc.value()
         rng = np.random.default_rng(0)
         states = rng.random((50, 2))
         rewards = rng.normal(size=49)
@@ -213,13 +212,13 @@ class TestTDLambdaEpisode:
             idx = tc.encode(states[t])
             next_idx = tc.encode(states[t + 1])
             phi = np.zeros(features)
-            np.add.at(phi, idx, scale)
+            np.add.at(phi, idx, 1.0)
             next_phi = np.zeros(features)
-            np.add.at(next_phi, next_idx, scale)
+            np.add.at(next_phi, next_idx, 1.0)
 
-            delta = rewards[t] + gamma * sparse_dot(w, next_idx, np.full(next_idx.shape, scale)) - sparse_dot(w, idx, np.full(idx.shape, scale))
+            delta = rewards[t] + gamma * sparse_dot(w, next_idx) - sparse_dot(w, idx)
             traces.decay(gamma * lam)
-            traces.add(idx, np.full(idx.shape, scale))
+            traces.add(idx)
             traces.apply(w, alpha * delta)
 
             delta_ref = rewards[t] + gamma * (w_ref @ next_phi) - w_ref @ phi
