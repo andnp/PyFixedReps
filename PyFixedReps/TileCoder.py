@@ -2,7 +2,7 @@ import numpy as np
 from dataclasses import dataclass
 from typing import Any, Iterable, List, Optional, Sequence, Tuple
 from PyFixedReps.BaseRepresentation import BaseRepresentation
-from PyFixedReps.rust import get_tc_indices
+from PyFixedReps._rust import get_tc_indices
 
 Range = Tuple[float, float]
 RandomState = np.random.RandomState

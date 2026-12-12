@@ -1,5 +1,3 @@
-#![allow(non_snake_case)]
-
 use std::str::FromStr;
 
 use numpy::ndarray::{Array1, ArrayView1, ArrayView2, Zip};
@@ -71,7 +69,7 @@ fn get_tc_indices<'py>(
 
 /// A Python module implemented in Rust.
 #[pymodule]
-fn rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(get_tc_indices, m)?)?;
     Ok(())
 }
