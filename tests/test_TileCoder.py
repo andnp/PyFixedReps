@@ -1,5 +1,7 @@
 import numpy as np
+
 from PyFixedReps import TileCoder, TileCoderConfig
+
 
 def test_get_indices_1d_1tiling():
     config = TileCoderConfig(

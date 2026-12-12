@@ -1,10 +1,12 @@
-import numpy as np
-import numpy.typing as npt
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
-from collections.abc import Iterable, Sequence
-from PyFixedReps.BaseRepresentation import BaseRepresentation
+
+import numpy as np
+import numpy.typing as npt
+
 from PyFixedReps._rust import get_tc_indices
+from PyFixedReps.BaseRepresentation import BaseRepresentation
 
 Range = tuple[float, float]
 RandomState = np.random.RandomState
