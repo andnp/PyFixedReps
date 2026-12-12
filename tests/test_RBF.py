@@ -30,6 +30,23 @@ class TestEncode:
         assert np.all(rep[[0, 2, 3]] < 1.0)
 
 
+class TestWidths:
+    def test_per_dimension_widths_scale_each_difference(self):
+        """Each dim's difference is divided by its own width: exp(-(1/1)^2 - (1/2)^2) = exp(-1.25)."""
+        rep = RBF([[0.0, 0.0]], width=[1.0, 2.0]).encode([1.0, 1.0])
+
+        assert np.allclose(rep, [0.28650479686019])
+
+    def test_scalar_width_equals_constant_width_array(self):
+        """A scalar width is the same as one identical width per dim."""
+        states = np.random.default_rng(2).random((20, 2))
+
+        scalar = RBF(CENTERS, width=0.7).encode(states)
+        per_dim = RBF(CENTERS, width=[0.7, 0.7]).encode(states)
+
+        assert np.allclose(scalar, per_dim)
+
+
 class TestBatch:
     def test_batch_shape_is_states_by_features(self):
         """A batch of N states gives an (N, K) array."""
@@ -68,6 +85,18 @@ class TestValidation:
     @pytest.mark.parametrize('width', [0, -1.0, float('nan')])
     def test_width_must_be_positive(self, width):
         """A zero, negative or NaN width is rejected."""
+        with pytest.raises(ValueError):
+            RBF(CENTERS, width=width)
+
+    @pytest.mark.parametrize('width', [[1.0, 2.0, 3.0], [1.0]])
+    def test_widths_must_match_the_dims(self, width):
+        """A width array needs exactly one entry per center dim."""
+        with pytest.raises(ValueError):
+            RBF(CENTERS, width=width)
+
+    @pytest.mark.parametrize('width', [[1.0, 0.0], [1.0, -2.0], [1.0, float('nan')]])
+    def test_each_width_must_be_positive(self, width):
+        """Every per-dim width must be positive, so one bad entry is enough to reject."""
         with pytest.raises(ValueError):
             RBF(CENTERS, width=width)
 
