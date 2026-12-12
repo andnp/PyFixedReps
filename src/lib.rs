@@ -6,6 +6,7 @@ use rayon::prelude::*;
 
 mod plan;
 mod rbf;
+mod sparse;
 mod tile_coder;
 
 const PARALLEL_MIN_ROWS: usize = 1024;
@@ -149,6 +150,8 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(rbf_features_batch, m)?)?;
     m.add_function(wrap_pyfunction!(rbf_sparse, m)?)?;
     m.add_function(wrap_pyfunction!(rbf_sparse_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(sparse::sparse_dot, m)?)?;
+    m.add_function(wrap_pyfunction!(sparse::sparse_dot_batch, m)?)?;
     m.add_class::<tile_coder::TileCoderCore>()?;
     Ok(())
 }
