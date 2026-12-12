@@ -8,6 +8,7 @@ mod plan;
 mod rbf;
 mod sparse;
 mod tile_coder;
+mod traces;
 
 const PARALLEL_MIN_ROWS: usize = 1024;
 
@@ -155,5 +156,6 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sparse::sparse_add, m)?)?;
     m.add_function(wrap_pyfunction!(sparse::sparse_add_batch, m)?)?;
     m.add_class::<tile_coder::TileCoderCore>()?;
+    m.add_class::<traces::SparseTraces>()?;
     Ok(())
 }
