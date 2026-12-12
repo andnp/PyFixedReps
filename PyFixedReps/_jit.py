@@ -1,11 +1,10 @@
 import logging
-from typing import Any, TypeVar
+from typing import Any
 from collections.abc import Callable
 
 _has_warned = False
-T = TypeVar('T', bound=Callable[..., Any])
 
-def try2jit(f: T) -> T:
+def try2jit[T: Callable[..., Any]](f: T) -> T:
     try:
         from numba import njit
         return njit(f, cache=True, nogil=True, fastmath=True)
