@@ -22,19 +22,29 @@ def _weights(w: np.ndarray, action: int | None):
     raise ValueError(f'weights must be 1-D or 2-D, got {w.ndim}-D')
 
 
+def _values(indices: np.ndarray, values: npt.ArrayLike | None) -> np.ndarray | None:
+    if values is None:
+        return None
+    arr = np.asarray(values, dtype=np.float64)
+    if arr.shape != indices.shape:
+        raise ValueError(f'values must have the same shape as idx {indices.shape}, got {arr.shape}')
+    return arr
+
+
 def sparse_dot(
     w: np.ndarray,
     idx: npt.ArrayLike,
-    scale: float = 1.0,
+    values: npt.ArrayLike | None = None,
     *,
     action: int | None = None,
 ):
     column = _weights(w, action)
     indices = np.asarray(idx, dtype=np.int64)
+    weights = _values(indices, values)
     if indices.ndim == 1:
-        return _sparse_dot(column, indices, scale)
+        return _sparse_dot(column, indices, weights)
     if indices.ndim == 2:
-        return _sparse_dot_batch(column, indices, scale)
+        return _sparse_dot_batch(column, indices, weights)
     raise ValueError(f'idx must be 1-D or 2-D, got {indices.ndim}-D')
 
 
@@ -42,20 +52,21 @@ def sparse_add(
     w: np.ndarray,
     idx: npt.ArrayLike,
     delta: float | npt.ArrayLike,
-    scale: float = 1.0,
+    values: npt.ArrayLike | None = None,
     *,
     action: int | None = None,
 ):
     target = _weights(w, action)
     indices = np.asarray(idx, dtype=np.int64)
+    weights = _values(indices, values)
     delta_array = np.asarray(delta, dtype=np.float64)
     if indices.ndim == 1:
         if delta_array.ndim != 0:
             raise ValueError('a 1-D idx takes a scalar delta')
-        _sparse_add(target, indices, float(delta_array), scale)
+        _sparse_add(target, indices, float(delta_array), weights)
         return
     if indices.ndim == 2:
         deltas = np.full(indices.shape[0], float(delta_array)) if delta_array.ndim == 0 else delta_array
-        _sparse_add_batch(target, indices, deltas, scale)
+        _sparse_add_batch(target, indices, deltas, weights)
         return
     raise ValueError(f'idx must be 1-D or 2-D, got {indices.ndim}-D')

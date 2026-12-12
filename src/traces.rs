@@ -4,7 +4,7 @@ use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadwriteArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
-use crate::sparse::{checked_index, checked_indices};
+use crate::sparse::{check_values_shape, checked_index, checked_indices};
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -76,10 +76,20 @@ impl SparseTraces {
         });
     }
 
-    #[pyo3(signature = (idx, value=1.0))]
-    fn add(&mut self, idx: PyReadonlyArray1<'_, i64>, value: f64) -> PyResult<()> {
-        let indices = checked_indices(idx.as_array(), self.features)?;
-        for i in indices {
+    #[pyo3(signature = (idx, values=None))]
+    fn add(
+        &mut self,
+        idx: PyReadonlyArray1<'_, i64>,
+        values: Option<PyReadonlyArray1<'_, f64>>,
+    ) -> PyResult<()> {
+        let idx = idx.as_array();
+        let values = values.as_ref().map(|v| v.as_array());
+        if let Some(v) = &values {
+            check_values_shape(&idx.raw_dim(), &v.raw_dim())?;
+        }
+        let indices = checked_indices(idx, self.features)?;
+        for (k, i) in indices.into_iter().enumerate() {
+            let value = values.as_ref().map_or(1.0, |v| v[k]);
             match self.kind {
                 Kind::Accumulating => *self.traces.entry(i).or_insert(0.0) += value,
                 Kind::Replacing => {

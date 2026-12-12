@@ -11,7 +11,7 @@ class TestKinds:
         """Accumulating traces add value once per occurrence of an index."""
         traces = SparseTraces(4)
 
-        traces.add(np.array([1, 1, 2]), 0.5)
+        traces.add(np.array([1, 1, 2]), np.full(3, 0.5))
 
         assert np.array_equal(traces.to_dense(), [0.0, 1.0, 0.5, 0.0])
 
@@ -19,8 +19,8 @@ class TestKinds:
         """Replacing traces set the index to value, so a repeat does not accumulate."""
         traces = SparseTraces(4, kind='replacing')
 
-        traces.add(np.array([1, 1]), 2.0)
-        traces.add(np.array([1]), 3.0)
+        traces.add(np.array([1, 1]), np.full(2, 2.0))
+        traces.add(np.array([1]), np.array([3.0]))
 
         assert np.array_equal(traces.to_dense(), [0.0, 3.0, 0.0, 0.0])
 
@@ -33,11 +33,39 @@ class TestKinds:
         assert np.array_equal(traces.to_dense(), [0.0, 0.0, 1.0])
 
 
+class TestValues:
+    def test_accumulating_weights_each_index_by_its_value(self):
+        """Accumulating traces add each index's own value, so repeats sum their values."""
+        traces = SparseTraces(4)
+
+        traces.add(np.array([1, 1, 2]), np.array([0.5, 0.25, 1.0]))
+
+        assert np.array_equal(traces.to_dense(), [0.0, 0.75, 1.0, 0.0])
+
+    def test_replacing_stores_the_last_value_per_index(self):
+        """Replacing traces keep the value of the last occurrence of a repeated index."""
+        traces = SparseTraces(3, kind='replacing')
+
+        traces.add(np.array([0, 0]), np.array([2.0, 0.5]))
+
+        assert np.array_equal(traces.to_dense(), [0.5, 0.0, 0.0])
+
+    def test_length_mismatch_raises_and_keeps_traces(self):
+        """Values must have one entry per index, and a mismatch leaves the traces unchanged."""
+        traces = SparseTraces(4)
+        traces.add(np.array([0]), np.array([1.0]))
+
+        with pytest.raises(ValueError):
+            traces.add(np.array([1, 2]), np.array([1.0]))
+
+        assert np.array_equal(traces.to_dense(), [1.0, 0.0, 0.0, 0.0])
+
+
 class TestDecay:
     def test_decay_multiplies_every_trace(self):
         """Decay scales each stored trace by the factor."""
         traces = SparseTraces(4)
-        traces.add(np.array([0, 3]), 1.0)
+        traces.add(np.array([0, 3]), np.ones(2))
 
         traces.decay(0.5)
 
@@ -46,7 +74,7 @@ class TestDecay:
     def test_decay_prunes_traces_below_threshold(self):
         """A trace that falls below the threshold is removed and len shrinks."""
         traces = SparseTraces(4, threshold=0.1)
-        traces.add(np.array([0, 1]), 0.2)
+        traces.add(np.array([0, 1]), np.full(2, 0.2))
 
         traces.decay(0.25)
 
@@ -56,7 +84,7 @@ class TestDecay:
     def test_trace_exactly_at_threshold_is_kept(self):
         """Pruning removes only traces strictly below the threshold."""
         traces = SparseTraces(2, threshold=0.5)
-        traces.add(np.array([0]), 0.5)
+        traces.add(np.array([0]), np.array([0.5]))
 
         traces.decay(1.0)
 
@@ -74,7 +102,7 @@ class TestApply:
             traces.decay(0.9)
             dense *= 0.9
             idx = rng.integers(0, 24, size=4)
-            traces.add(idx, 1.0)
+            traces.add(idx, np.ones(idx.shape))
             np.add.at(dense, idx, 1.0)
         w = rng.normal(size=24)
         expected = w + 0.3 * dense
@@ -95,7 +123,7 @@ class TestClear:
     def test_clear_removes_every_trace(self):
         """After clear, no traces remain and the dense view is zero."""
         traces = SparseTraces(4)
-        traces.add(np.array([0, 2]), 1.0)
+        traces.add(np.array([0, 2]), np.ones(2))
 
         traces.clear()
 
@@ -107,7 +135,7 @@ class TestPickle:
     def test_round_trip_preserves_traces(self):
         """A pickled and restored trace store holds the same dense values and length."""
         traces = SparseTraces(6)
-        traces.add(np.array([1, 4, 4]), 0.25)
+        traces.add(np.array([1, 4, 4]), np.full(3, 0.25))
 
         restored = pickle.loads(pickle.dumps(traces))
 
@@ -119,8 +147,8 @@ class TestPickle:
         traces = SparseTraces(4, kind='replacing', threshold=0.5)
 
         restored = pickle.loads(pickle.dumps(traces))
-        restored.add(np.array([2]), 0.4)
-        restored.add(np.array([2]), 0.4)
+        restored.add(np.array([2]), np.array([0.4]))
+        restored.add(np.array([2]), np.array([0.4]))
         restored.decay(1.0)
 
         assert len(restored) == 0
@@ -149,17 +177,17 @@ class TestInvalidUpdates:
     def test_out_of_range_index_raises_and_keeps_traces(self):
         """A bad index fails before any trace is written."""
         traces = SparseTraces(4)
-        traces.add(np.array([0]), 1.0)
+        traces.add(np.array([0]), np.ones(1))
 
         with pytest.raises(ValueError):
-            traces.add(np.array([1, 4]), 1.0)
+            traces.add(np.array([1, 4]), np.ones(2))
 
         assert np.array_equal(traces.to_dense(), [1.0, 0.0, 0.0, 0.0])
 
     def test_negative_index_raises_value_error(self):
         """Negative indices are rejected."""
         with pytest.raises(ValueError):
-            SparseTraces(4).add(np.array([-1]), 1.0)
+            SparseTraces(4).add(np.array([-1]), np.ones(1))
 
 
 class TestTDLambdaEpisode:
@@ -189,9 +217,9 @@ class TestTDLambdaEpisode:
             next_phi = np.zeros(features)
             np.add.at(next_phi, next_idx, scale)
 
-            delta = rewards[t] + gamma * sparse_dot(w, next_idx, scale) - sparse_dot(w, idx, scale)
+            delta = rewards[t] + gamma * sparse_dot(w, next_idx, np.full(next_idx.shape, scale)) - sparse_dot(w, idx, np.full(idx.shape, scale))
             traces.decay(gamma * lam)
-            traces.add(idx, scale)
+            traces.add(idx, np.full(idx.shape, scale))
             traces.apply(w, alpha * delta)
 
             delta_ref = rewards[t] + gamma * (w_ref @ next_phi) - w_ref @ phi

@@ -41,15 +41,16 @@ s_next = np.array([-1.0, 0.02])
 idx = tc.encode(s)
 idx_next = tc.encode(s_next)
 
-v = sparse_dot(w, idx, tc.value())
-v_next = sparse_dot(w, idx_next, tc.value())
+scale = np.full(idx.shape, tc.value())
+v = sparse_dot(w, idx, scale)
+v_next = sparse_dot(w, idx_next, np.full(idx_next.shape, tc.value()))
 
 reward = -1.0
 delta = reward + gamma * v_next - v
-sparse_add(w, idx, alpha * delta, tc.value())
+sparse_add(w, idx, alpha * delta, scale)
 ```
 
-`value()` is the scale applied to each active feature (`1 / active()` by default). `sparse_dot` and `sparse_add` multiply by this scale, so `sparse_dot(w, idx, tc.value())` equals `tc.encode_dense(s) @ w`. `sparse_add` accumulates duplicate indices, which occur with hashed tilings.
+`values` gives the weight of each active feature, one per index. `sparse_dot` and `sparse_add` multiply by it, so `sparse_dot(w, idx, values)` equals `tc.encode_dense(s) @ w` when `values` is `tc.value()` for every index. Omit `values` to weight every feature by 1. `sparse_add` accumulates duplicate indices, which occur with hashed tilings.
 
 States can be batched. A `(N, dims)` input gives `(N, active)` indices, or `(N, features)` dense vectors from `encode_dense`:
 
@@ -253,7 +254,7 @@ Fitting takes a dense eigendecomposition, so use it for up to a few thousand sam
 
 ## Eligibility traces
 
-`SparseTraces(features, *, kind, threshold)` stores traces sparsely. `kind` is `'accumulating'` (default) or `'replacing'`. Entries below `threshold` are pruned. The step order is decay, add, then apply.
+`SparseTraces(features, *, kind, threshold)` stores traces sparsely. `kind` is `'accumulating'` (default) or `'replacing'`. `add(idx, values)` takes one value per index, or 1 for each index when `values` is omitted. Entries below `threshold` are pruned. The step order is decay, add, then apply.
 
 ```python
 import numpy as np
@@ -266,10 +267,11 @@ traces = SparseTraces(tc.features(), kind='replacing')
 
 s, s_next = np.array([0.2, 0.7]), np.array([0.3, 0.6])
 idx, idx_next = tc.encode(s), tc.encode(s_next)
-delta = 1.0 + gamma * sparse_dot(w, idx_next, tc.value()) - sparse_dot(w, idx, tc.value())
+scale = np.full(idx.shape, tc.value())
+delta = 1.0 + gamma * sparse_dot(w, idx_next, np.full(idx_next.shape, tc.value())) - sparse_dot(w, idx, scale)
 
 traces.decay(gamma * lam)
-traces.add(idx, 1.0)
+traces.add(idx, scale)
 traces.apply(w, alpha * delta)
 ```
 
